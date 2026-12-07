@@ -1,6 +1,6 @@
 # Read-only Kubernetes MCP server. The executor runs from this same image with
 #   command: ["python", "-m", "mcp_server.k8s.executor_server"]
-FROM python:3.12-slim AS kubectl
+FROM python:3.15-slim AS kubectl
 ARG KUBECTL_VERSION=v1.33.5
 ARG KUBECTL_SHA256_AMD64=6a12d6c39e4a611a3687ee24d8c733961bb4bae1ae975f5204400c0a6930c6fc
 ARG KUBECTL_SHA256_ARM64=6db7c5d846c3b3ddfd39f3137a93fe96af3938860eefdbf2429805ee1656e381
@@ -15,14 +15,14 @@ RUN set -eu; \
     echo "${sum}  /kubectl" | sha256sum -c -; \
     chmod 0755 /kubectl
 
-FROM python:3.12-slim AS build
+FROM python:3.15-slim AS build
 COPY --from=ghcr.io/astral-sh/uv:0.5 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-FROM python:3.12-slim
+FROM python:3.15-slim
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONPATH=/app/src \
