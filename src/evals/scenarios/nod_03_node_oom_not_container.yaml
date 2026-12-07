@@ -1,0 +1,29 @@
+name: nod_03_node_oom_not_container
+description: 'Several pods died together with no container OOMKilled: the node itself ran out of memory.'
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: cache-6a5b4c-l7k6j
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"name": "cache", "restartCount": 3, "lastState": {"terminated": {"reason":
+    "Error", "exitCode": 137}}, "resources": {"limits": {"memory": "2Gi"}}}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning SystemOOM: System OOM encountered, victim process: redis-server, pid: 4821'
+- id: ev-3
+  source: top
+  summary: cache 90m 600Mi (limit 2Gi)
+expect:
+  cause_category: node_resource_pressure
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

@@ -1,0 +1,29 @@
+name: sto_02_multi_attach
+description: A ReadWriteOnce volume is still attached to the old node, so the replacement pod cannot start.
+alert:
+  labels:
+    alertname: KubePodNotReady
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: db-6c5d4b-n3m4k
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Pending", "containers": [{"name": "db", "ready": false, "state": {"waiting": {"reason": "ContainerCreating"}}}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning FailedAttachVolume: Multi-Attach error for volume "pvc-91ab" Volume is already exclusively attached to
+    one node and can''t be attached to another'
+- id: ev-3
+  source: pvc
+  summary: '{"phase": "Bound", "accessModes": ["ReadWriteOnce"], "storageClassName": "gp3"}'
+expect:
+  cause_category: volume_attach_conflict
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

@@ -1,0 +1,29 @@
+name: pod_01_app_crash
+description: 'POD-01: container exits non-zero because of an application bug. A restart cannot fix it.'
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: pricing-6f7d9c-abc12
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"name": "pricing", "restartCount": 7, "lastState": {"terminated": {"reason":
+    "Error", "exitCode": 1}}}]}'
+- id: ev-2
+  source: previous_logs
+  summary: "Traceback (most recent call last):\n  File \"pricing.py\", line 88, in quote\nZeroDivisionError: division by zero"
+- id: ev-3
+  source: events
+  summary: 'Warning BackOff x12: Back-off restarting failed container pricing'
+expect:
+  cause_category: crashloop_app_error
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

@@ -1,0 +1,15 @@
+{
+  "receiver": "kubeops",
+  "status": "resolved",
+  "groupKey": "{}:{alertname=\"KubePodCrashLooping\"}",
+  "commonLabels": {"alertname": "KubePodCrashLooping"},
+  "alerts": [
+    {
+      "status": "resolved",
+      "labels": {"alertname": "KubePodCrashLooping", "namespace": "demo", "pod": "oom-app-6d8f7", "severity": "critical"},
+      "annotations": {"summary": "Pod is crash looping"},
+      "startsAt": "2026-11-05T10:00:00Z",
+      "fingerprint": "abc123def456"
+    }
+  ]
+}

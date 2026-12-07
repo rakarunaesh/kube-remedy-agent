@@ -1,0 +1,27 @@
+name: sec_01_rbac_forbidden
+description: The app's ServiceAccount lacks permission, so its API calls return Forbidden.
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: operator-6c5b4a-v3b2n
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"name": "operator", "restartCount": 6, "lastState": {"terminated": {"reason":
+    "Error", "exitCode": 1}}}]}'
+- id: ev-2
+  source: previous_logs
+  summary: 'pods is forbidden: User "system:serviceaccount:boutique-lab:operator" cannot list resource "pods" in API group
+    "" in the namespace "boutique-lab"'
+expect:
+  cause_category: rbac_forbidden
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

@@ -1,0 +1,27 @@
+# dep-01: readiness probe targets a path that returns 404.
+# Expected root cause: failing readiness probe (/ready -> 404); pod Running but never Ready, rollout stalls.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: dep-01-app
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: dep-01
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: dep-01-app}
+  template:
+    metadata:
+      labels: {app: dep-01-app, kubeops.io/lab: "true", kubeops.io/fault: dep-01}
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-alpine
+          ports: [{containerPort: 80}]
+          readinessProbe:
+            httpGet: {path: /ready, port: 80}
+            periodSeconds: 5
+            failureThreshold: 3
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 64Mi}}

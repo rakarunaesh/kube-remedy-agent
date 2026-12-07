@@ -1,0 +1,25 @@
+name: cfg_01_missing_configmap
+description: 'CFG-01: pod mounts a ConfigMap that does not exist; stuck ContainerCreating.'
+alert:
+  labels:
+    alertname: KubePodNotReady
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: api-5d4f6b-m2n3p
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Pending", "containers": [{"name": "api", "ready": false, "state": {"waiting": {"reason": "ContainerCreating"}}}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning FailedMount x6: MountVolume.SetUp failed for volume "cfg" : configmap "app-config" not found'
+expect:
+  cause_category: missing_config_volume
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

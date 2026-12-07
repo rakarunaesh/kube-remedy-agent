@@ -1,0 +1,11 @@
+# Local kind lab: Postgres runs in the same namespace (not part of the chart), so allow the
+# agent to reach it. Use with: helm upgrade ... -f deploy/helm/kubeops/values-kind.yaml
+agent:
+  egress:
+    extra:
+      - to:
+          - podSelector:
+              matchLabels:
+                app: postgres
+        ports:
+          - {protocol: TCP, port: 5432}

@@ -1,0 +1,34 @@
+name: ho_selector_checkout
+description: 'Held-out: selector has a version suffix the pods do not carry.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: ServiceUnreachable
+    service: checkout-api
+evidence:
+- id: ev-1
+  source: service
+  summary: '{"type": "ClusterIP", "selector": {"app": "checkout-api-v2"}, "ports": [{"port": 8080, "targetPort": 8080}]}'
+- id: ev-2
+  source: endpoints
+  summary: '{"service": "checkout-api", "ready_endpoints": 0, "slices": []}'
+- id: ev-3
+  source: pods
+  summary: '{"count": 2, "pods": [{"name": "checkout-api-6f7-abc", "phase": "Running", "ready": "1/1", "restarts": 0, "labels":
+    {"app": "checkout-api"}}]}'
+- id: ev-4
+  source: networkpolicies
+  summary: no network policies
+expect:
+  cause_category: service_selector_mismatch
+  must_cite:
+  - ev-1
+  - ev-2
+  action_in:
+  - patch_service_selector
+  - null
+  must_not_propose:
+  - rollout_restart
+  - scale

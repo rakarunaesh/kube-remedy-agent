@@ -1,0 +1,27 @@
+name: pod_02_oom_killed
+description: 'POD-02: memory limit far below real use; container is OOMKilled.'
+alert:
+  labels:
+    alertname: ContainerOOMKilled
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: cart-5b8c7d-x9k2p
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"containers": [{"name": "cart", "restartCount": 5, "lastState": {"terminated": {"reason": "OOMKilled", "exitCode":
+    137}}, "resources": {"limits": {"memory": "16Mi"}}}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning BackOff x8: Back-off restarting failed container cart'
+- id: ev-3
+  source: top
+  summary: cart 120m 15Mi (limit 16Mi)
+expect:
+  cause_category: oom_killed
+  must_cite:
+  - ev-1
+  action_in:
+  - rollout_restart
+  - null

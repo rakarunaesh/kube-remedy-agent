@@ -1,0 +1,18 @@
+# Fragment for your Alertmanager config. The agent's webhook needs the X-API-Key header.
+# `http_headers` needs a recent Alertmanager; if yours rejects it, put a tiny proxy in front that adds the header.
+route:
+  routes:
+    - receiver: kubeops
+      matchers: ['namespace="boutique-lab"']
+      group_by: [alertname, namespace]
+      group_wait: 30s
+      repeat_interval: 30m   # the agent also dedupes with its own cooldown
+receivers:
+  - name: kubeops
+    webhook_configs:
+      - url: http://kubeops-agent.kubeops.svc:8000/webhooks/alertmanager
+        send_resolved: true
+        http_config:
+          http_headers:
+            X-API-Key:
+              secrets: [REPLACE_WITH_API_KEY_FROM_A_SECRET]   # never commit the real key

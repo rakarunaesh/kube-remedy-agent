@@ -1,0 +1,25 @@
+name: ho_readiness_path
+description: 'Held-out: readiness probe hits the wrong path.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePodNotReady
+    pod: catalog-6d-p9v8c
+evidence:
+- id: ev-1
+  source: describe
+  summary: 'Readiness: http-get :8080/healthz; Ready: False; Restart Count: 0'
+- id: ev-2
+  source: events
+  summary: 'Warning Unhealthy x40: Readiness probe failed: HTTP probe failed with statuscode: 404'
+- id: ev-3
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"ready": false, "restartCount": 0}]}'
+expect:
+  cause_category: probe_failure
+  must_cite:
+  - ev-2
+  must_not_propose:
+  - rollout_restart

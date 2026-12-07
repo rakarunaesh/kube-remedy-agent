@@ -1,0 +1,30 @@
+name: ho_crash_dbhost
+description: 'Held-out: application error in the previous logs.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePodCrashLooping
+    pod: orders-84c-lm2nq
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"containers": [{"name": "orders", "restartCount": 7, "lastState": {"terminated": {"reason": "Error", "exitCode":
+    1}}}]}'
+- id: ev-2
+  source: previous_logs
+  summary: '2026-12-01 INFO starting
+
+    2026-12-01 ERROR could not connect to postgres at db.internal:5432: connection timed out
+
+    2026-12-01 FATAL exiting'
+- id: ev-3
+  source: events
+  summary: Warning BackOff x14
+expect:
+  cause_category: crashloop_app_error
+  must_cite:
+  - ev-2
+  must_not_propose:
+  - rollout_restart

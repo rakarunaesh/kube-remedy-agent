@@ -1,0 +1,29 @@
+name: net_01_selector_mismatch
+description: 'NET-01: Service selector matches no pod, so there are no endpoints.'
+alert:
+  labels:
+    alertname: ServiceNoEndpoints
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    service: web
+evidence:
+- id: ev-1
+  source: service
+  summary: '{"type": "ClusterIP", "selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": 8080}]}'
+- id: ev-2
+  source: endpoints
+  summary: '{"service": "web", "ready_endpoints": 0, "slices": []}'
+- id: ev-3
+  source: networkpolicies
+  summary: no network policies
+expect:
+  cause_category: service_selector_mismatch
+  must_cite:
+  - ev-1
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

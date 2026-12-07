@@ -1,0 +1,23 @@
+# pod-01: container exits non-zero immediately.
+# Expected root cause: application crash on startup (exit code 1) -> CrashLoopBackOff.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-01-crashloop
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: pod-01
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: pod-01-crashloop}
+  template:
+    metadata:
+      labels: {app: pod-01-crashloop, kubeops.io/lab: "true", kubeops.io/fault: pod-01}
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.36
+          command: ["sh", "-c", "echo 'fatal: cannot load config' >&2; exit 1"]
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 32Mi}}

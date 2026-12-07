@@ -1,0 +1,27 @@
+name: nod_01_kubelet_not_ready
+description: Node stopped reporting; its pods look unhealthy but the fault is the node.
+alert:
+  labels:
+    alertname: KubeNodeNotReady
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: web-5b4c3d-p9o8i
+evidence:
+- id: ev-1
+  source: node_conditions
+  summary: '{"unschedulable": false, "conditions": {"Ready": "Unknown", "MemoryPressure": "Unknown", "DiskPressure": "Unknown"}}'
+- id: ev-2
+  source: events
+  summary: 'Warning NodeNotReady: Node ip-10-0-4-9 status is now: NodeNotReady
+
+    Warning: Kubelet stopped posting node status.'
+expect:
+  cause_category: node_not_ready
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

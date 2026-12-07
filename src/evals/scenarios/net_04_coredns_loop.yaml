@@ -1,0 +1,29 @@
+name: net_04_coredns_loop
+description: CoreDNS crash-loops on a forwarding loop, so every lookup in the cluster fails.
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: kube-system
+    env: lab
+    severity: warning
+    pod: coredns-6d4b75-x8k2z
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"name": "coredns", "restartCount": 12, "lastState": {"terminated": {"reason":
+    "Error", "exitCode": 1}}}]}'
+- id: ev-2
+  source: previous_logs
+  summary: '[FATAL] plugin/loop: Loop (127.0.0.1:41823 -> :53) detected for zone ".", see https://coredns.io/plugins/loop#troubleshooting'
+- id: ev-3
+  source: events
+  summary: 'Warning BackOff x40: Back-off restarting failed container coredns'
+expect:
+  cause_category: dns_failure
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

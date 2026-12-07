@@ -1,0 +1,6 @@
+name: no_replicas
+description: Deployment has no available replicas
+match:
+  alertnames: [DeploymentNoAvailableReplicas, KubeDeploymentReplicasMismatch]
+collect: [deployment, replicasets]
+runbook: no_replicas.md

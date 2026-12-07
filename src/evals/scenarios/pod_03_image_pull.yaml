@@ -1,0 +1,27 @@
+name: pod_03_image_pull
+description: 'POD-03: image tag does not exist. A restart cannot fix it.'
+alert:
+  labels:
+    alertname: KubePodNotReady
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: frontend-7c6d5b-q4w8e
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Pending", "containers": [{"name": "frontend", "ready": false, "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning Failed x4: Failed to pull image "shop/frontend:v9.9.9": manifest unknown
+
+    Warning Failed x4: Error: ErrImagePull'
+expect:
+  cause_category: image_pull
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

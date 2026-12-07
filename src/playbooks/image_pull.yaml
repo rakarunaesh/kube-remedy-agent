@@ -1,0 +1,6 @@
+name: image_pull
+description: Image cannot be pulled (bad tag, missing image, registry auth)
+match:
+  alertnames: [ImagePullFailing]
+collect: [owner, pod, describe, events]
+runbook: image_pull.md

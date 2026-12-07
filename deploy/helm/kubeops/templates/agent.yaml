@@ -1,0 +1,119 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubeops-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubeops.selector" "kubeops-agent" | nindent 4 }}
+    {{- include "kubeops.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.agent.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kubeops.selector" "kubeops-agent" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kubeops.selector" "kubeops-agent" | nindent 8 }}
+        {{- include "kubeops.labels" . | nindent 8 }}
+    spec:
+      serviceAccountName: kubeops-agent
+      automountServiceAccountToken: false
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: agent
+          image: {{ include "kubeops.agentImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: http, containerPort: 8000}
+          env:
+            - {name: BACKEND, value: {{ .Values.agent.backend | quote }}}
+            - {name: LLM_MODEL, value: {{ .Values.agent.llmModel | quote }}}
+            - {name: LLM_MODEL_CHEAP, value: {{ .Values.agent.llmModelCheap | quote }}}
+            - {name: MCP_K8S_URL, value: "http://kubeops-mcp.{{ .Release.Namespace }}.svc:8080/mcp"}
+            {{- if eq .Values.identity.mode "spiffe" }}
+            - {name: IDENTITY_MODE, value: spiffe}
+            {{- include "kubeops.spiffeEnv" . | nindent 12 }}
+            {{- else }}
+            - {name: MCP_K8S_TOKEN_FILE, value: /var/run/secrets/kubeops/mcp/token}
+            {{- end }}
+            {{- if .Values.executor.enabled }}
+            - {name: EXECUTOR_URL, value: "http://kubeops-executor.{{ .Release.Namespace }}.svc:8081/mcp"}
+            {{- if ne .Values.identity.mode "spiffe" }}
+            - {name: EXECUTOR_TOKEN_FILE, value: /var/run/secrets/kubeops/executor/token}
+            {{- end }}
+            - name: EXECUTOR_APPROVAL_SECRET
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secrets.existingSecret }}, key: EXECUTOR_APPROVAL_SECRET}
+            {{- end }}
+            {{- range $k := list "LLM_API_KEY" "DATABASE_URL" "API_KEY" }}
+            - name: {{ $k }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secrets.existingSecret }}, key: {{ $k }}}
+            {{- end }}
+            - name: MCP_K8S_TOKEN
+              valueFrom:
+                secretKeyRef: {name: {{ .Values.secrets.existingSecret }}, key: MCP_K8S_TOKEN, optional: true}
+            {{- if .Values.agent.tracing.enabled }}
+            - {name: LANGFUSE_HOST, value: {{ .Values.agent.tracing.host | quote }}}
+            {{- range $k := list "LANGFUSE_PUBLIC_KEY" "LANGFUSE_SECRET_KEY" }}
+            - name: {{ $k }}
+              valueFrom:
+                secretKeyRef: {name: {{ $.Values.secrets.existingSecret }}, key: {{ $k }}}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.agent.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          livenessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 20
+          readinessProbe:
+            httpGet: {path: /health, port: http}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.agent.resources | nindent 12 }}
+          securityContext:
+            {{- include "kubeops.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            {{- if eq .Values.identity.mode "spiffe" }}
+            {{- include "kubeops.spiffeMount" . | nindent 12 }}
+            {{- else }}
+            - {name: mcp-token, mountPath: /var/run/secrets/kubeops/mcp, readOnly: true}
+            - {name: executor-token, mountPath: /var/run/secrets/kubeops/executor, readOnly: true}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        {{- if eq .Values.identity.mode "spiffe" }}
+        {{- include "kubeops.spiffeVolume" . | nindent 8 }}
+        {{- else }}
+        - name: mcp-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: kubeops-mcp, expirationSeconds: 3600, path: token}
+        - name: executor-token
+          projected:
+            sources:
+              - serviceAccountToken: {audience: kubeops-executor, expirationSeconds: 3600, path: token}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubeops-agent
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "kubeops.selector" "kubeops-agent" | nindent 4 }}
+  ports:
+    - {name: http, port: 8000, targetPort: http}

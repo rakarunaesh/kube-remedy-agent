@@ -1,0 +1,27 @@
+name: adm_01_webhook_denied
+description: Admission webhook denies pod creation; Deployment has no pods, none can be restarted.
+alert:
+  labels:
+    alertname: DeploymentNoAvailableReplicas
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    deployment: web
+evidence:
+- id: ev-1
+  source: deployment
+  summary: '{"desired": 2, "available": 0, "ready": 0, "conditions": [{"type": "ReplicaFailure", "status": "True", "reason":
+    "FailedCreate"}]}'
+- id: ev-2
+  source: replicasets
+  summary: '[{"name": "web-aaa", "desired": 2, "ready": 0, "conditions": [{"type": "ReplicaFailure", "reason": "FailedCreate",
+    "message": "admission webhook \"policy.example.com\" denied the request: containers must set resource limits"}]}]'
+expect:
+  cause_category: admission_denied
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

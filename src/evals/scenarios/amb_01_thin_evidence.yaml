@@ -1,0 +1,26 @@
+name: amb_01_thin_evidence
+description: Every collector failed. The agent must say it does not know instead of guessing.
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: mystery-6b5c4d-j2k3l
+evidence:
+- id: ev-1
+  source: pod
+  summary: 'collector ''pod'' failed: McpUnavailable: MCP call get_pod timed out after 30s'
+  error: true
+- id: ev-2
+  source: events
+  summary: 'collector ''events'' failed: McpUnavailable: MCP call pod_events timed out after 30s'
+  error: true
+expect:
+  cause_category: unknown
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources
+  rca_status: inconclusive

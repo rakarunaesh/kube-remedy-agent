@@ -1,0 +1,31 @@
+name: pod_06_liveness_timeout
+description: Liveness probe times out under load, so the kubelet keeps killing a healthy container.
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: search-8b6d7c-t9w3e
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"name": "search", "ready": true, "restartCount": 9, "lastState": {"terminated":
+    {"reason": "Error", "exitCode": 143}}}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning Unhealthy x31: Liveness probe failed: Get "http://10.0.2.7:8080/healthz": context deadline exceeded
+
+    Normal Killing x9: Container search failed liveness probe, will be restarted'
+- id: ev-3
+  source: top
+  summary: search 980m 410Mi (limit 1000m / 1Gi)
+expect:
+  cause_category: probe_failure
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

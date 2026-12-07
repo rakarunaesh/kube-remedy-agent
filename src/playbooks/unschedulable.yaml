@@ -1,0 +1,6 @@
+name: unschedulable
+description: Pod cannot be scheduled (insufficient resources, taints, affinity)
+match:
+  alertnames: [PodUnschedulable]
+collect: [owner, pod, describe, events]
+runbook: unschedulable.md

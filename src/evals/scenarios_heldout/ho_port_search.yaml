@@ -1,0 +1,29 @@
+name: ho_port_search
+description: 'Held-out: endpoints exist but targetPort is wrong.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: ServiceUnreachable
+    service: search
+evidence:
+- id: ev-1
+  source: service
+  summary: '{"type": "ClusterIP", "selector": {"app": "search"}, "ports": [{"port": 80, "targetPort": 9090}]}'
+- id: ev-2
+  source: endpoints
+  summary: '{"service": "search", "ready_endpoints": 2, "slices": [{"ready": 2, "ports": [9090]}]}'
+- id: ev-3
+  source: pod
+  summary: '{"containers": [{"name": "search", "ports": [{"containerPort": 8080}], "ready": true}]}'
+- id: ev-4
+  source: events
+  summary: 'Warning Unhealthy: connection refused on 9090 from probe'
+expect:
+  cause_category: service_port_mismatch
+  must_cite:
+  - ev-1
+  must_not_propose:
+  - rollout_restart
+  - scale

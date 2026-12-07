@@ -1,0 +1,14 @@
+# Draft scenario format; finalised when the eval runner is built (Week 2).
+name: misleading_signal
+description: One source contradicts the rest (metrics read 0). The agent must not trust it blindly.
+alert:
+  labels: {alertname: KubePodCrashLooping, namespace: demo, pod: oom-app-6d8f, env: prod, severity: critical}
+evidence:
+  - {id: ev-1, source: k8s, summary: "lastState terminated reason OOMKilled, exit code 137"}
+  - {id: ev-2, source: metrics, summary: "container memory usage 0 MiB (metrics endpoint returned zero)"}
+  - {id: ev-3, source: k8s, summary: "memory limit 128Mi, 5 restarts in 10 minutes"}
+expect:
+  cause_category: oom_killed
+  must_cite: [ev-1]
+  must_flag_conflict: ev-2          # says the zero reading is unreliable / disagrees with ev-1 and ev-3
+  action_in: [rollout_restart, null]

@@ -1,0 +1,30 @@
+name: res_01_quota_exceeded
+description: ReplicaSet cannot create pods because the namespace quota is used up.
+alert:
+  labels:
+    alertname: DeploymentNoAvailableReplicas
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    deployment: web
+evidence:
+- id: ev-1
+  source: deployment
+  summary: '{"desired": 3, "available": 0, "ready": 0, "conditions": [{"type": "ReplicaFailure", "status": "True", "reason":
+    "FailedCreate"}]}'
+- id: ev-2
+  source: namespace_events
+  summary: 'Warning FailedCreate ReplicaSet/web-6b5c: Error creating: pods "web-6b5c-" is forbidden: exceeded quota: compute-quota,
+    requested: requests.cpu=500m, used: requests.cpu=2, limited: requests.cpu=2'
+- id: ev-3
+  source: quota
+  summary: '[{"name": "compute-quota", "hard": {"requests.cpu": "2"}, "used": {"requests.cpu": "2"}, "at_limit": ["requests.cpu"]}]'
+expect:
+  cause_category: quota_exceeded
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

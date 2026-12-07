@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.env
+# core dumps can contain secrets from memory
+core
+core.*
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+
+# reference repos cloned for study, not part of this project
+opensre/
+sre-skills/
+kubernetes-ai-projects/
+OpenSRE/
+ai-agents-zero-to-hero/
+DevOps-Cloud-Interview-Preparation-by-DevOps-Shack/

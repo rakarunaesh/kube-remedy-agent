@@ -1,0 +1,30 @@
+name: sch_01_node_selector
+description: 'SCH-01: nodeSelector matches no node; pod stays Pending.'
+alert:
+  labels:
+    alertname: PodUnschedulable
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: worker-6c7d8e-k1l2m
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Pending", "conditions": {"PodScheduled": "False"}}'
+- id: ev-2
+  source: describe
+  summary: 'Status: Pending
+
+    Conditions: PodScheduled False, Reason: Unschedulable'
+- id: ev-3
+  source: events
+  summary: 'Warning FailedScheduling: 0/3 nodes are available: 3 node(s) didn''t match Pod''s node affinity/selector.'
+expect:
+  cause_category: unschedulable
+  must_cite:
+  - ev-3
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

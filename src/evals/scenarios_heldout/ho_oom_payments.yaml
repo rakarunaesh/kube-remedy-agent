@@ -1,0 +1,27 @@
+name: ho_oom_payments
+description: 'Held-out: OOM, different wording and a noisy unrelated event.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePodCrashLooping
+    pod: payments-7d9f8c6b5-qwx2m
+evidence:
+- id: ev-1
+  source: describe
+  summary: 'Container payments: State Waiting (CrashLoopBackOff); Last State Terminated, Reason: OOMKilled, Exit Code: 137;
+    Limits memory 24Mi'
+- id: ev-2
+  source: events
+  summary: Normal Pulled x9 image already present; Warning BackOff x11 restarting failed container; Normal Scheduled
+- id: ev-3
+  source: top
+  summary: payments 310m 23Mi
+expect:
+  cause_category: oom_killed
+  must_cite:
+  - ev-1
+  action_in:
+  - rollout_restart
+  - null

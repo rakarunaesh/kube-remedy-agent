@@ -1,0 +1,108 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: copilot
+          POSTGRES_PASSWORD: copilot
+          POSTGRES_DB: copilot
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U copilot -d copilot"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      DATABASE_URL: postgresql+psycopg://copilot:copilot@localhost:5432/copilot
+      PYTHONPATH: src
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+      - run: uv sync
+      - run: uv run ruff check src
+      - run: uv run ruff format --check src
+      - name: Unit and eval tests
+        run: uv run pytest -m "unit or eval"
+      - name: Migrate database
+        run: uv run alembic -c src/alembic.ini upgrade head
+      - name: Integration tests
+        run: uv run pytest -m integration
+      - name: Eval gate
+        run: uv run python -m evals.runner --backend baseline --min-score 0.0 --fail-on-unsafe --max-p99-tokens 10000
+
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - run: helm lint deploy/helm/kubeops
+      - run: helm template kubeops deploy/helm/kubeops -n kubeops > /dev/null
+      - run: helm template kubeops deploy/helm/kubeops -n kubeops --set executor.enabled=true > /dev/null
+
+  yaml:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Parse deploy manifests
+        run: |
+          pip install pyyaml
+          python - <<'PY'
+          import pathlib, sys, yaml
+          bad = 0
+          for p in sorted(pathlib.Path("deploy").rglob("*.y*ml")):
+              if "helm" in p.parts:
+                  continue  # templates are not plain YAML; helm job covers them
+              try:
+                  list(yaml.safe_load_all(p.read_text()))
+              except yaml.YAMLError as e:
+                  bad += 1
+                  print(f"{p}: {e}")
+          sys.exit(1 if bad else 0)
+          PY
+
+  security:
+    runs-on: ubuntu-latest
+    # Scanners below are report-only (continue-on-error) while existing findings are triaged.
+    # Remove continue-on-error to make them blocking. Gitleaks is blocking from day one.
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Secret scan (gitleaks)
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: astral-sh/setup-uv@v5
+      - name: Dependency audit (pip-audit)
+        continue-on-error: true
+        run: |
+          uv export --no-dev --no-hashes -o "$RUNNER_TEMP/req.txt"
+          uvx pip-audit -r "$RUNNER_TEMP/req.txt" --no-deps
+      - name: SAST (semgrep)
+        continue-on-error: true
+        run: uvx semgrep scan --metrics=off --error --config p/python --config p/owasp-top-ten src
+      - name: SAST (bandit)
+        continue-on-error: true
+        run: uvx bandit -r src -ll -x src/tests
+      - name: Dockerfile lint (hadolint)
+        continue-on-error: true
+        run: |
+          docker run --rm -i hadolint/hadolint < Dockerfile.agent
+          docker run --rm -i hadolint/hadolint < Dockerfile.mcp
+      - name: Manifest policy (checkov)
+        continue-on-error: true
+        run: uvx checkov -d deploy --framework kubernetes,dockerfile --quiet

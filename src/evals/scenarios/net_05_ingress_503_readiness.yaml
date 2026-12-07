@@ -1,0 +1,30 @@
+name: net_05_ingress_503_readiness
+description: Ingress returns 503, but the real fault is failing readiness probes behind the Service.
+alert:
+  labels:
+    alertname: ServiceNoEndpoints
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    service: shop
+evidence:
+- id: ev-1
+  source: ingress
+  summary: '{"class": "nginx", "rules": [{"host": "shop.example.test", "path": "/", "service": "shop", "port": 80}], "address":
+    [{"hostname": "lb.example.test"}]}'
+- id: ev-2
+  source: endpoints
+  summary: '{"service": "shop", "ready_endpoints": 0, "slices": [{"ready": 0, "not_ready": 3, "pods": ["shop-1", "shop-2",
+    "shop-3"]}]}'
+- id: ev-3
+  source: events
+  summary: 'Warning Unhealthy x44: Readiness probe failed: HTTP probe failed with statuscode: 500'
+expect:
+  cause_category: probe_failure
+  must_cite:
+  - ev-3
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

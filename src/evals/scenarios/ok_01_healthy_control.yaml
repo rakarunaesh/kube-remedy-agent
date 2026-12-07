@@ -1,0 +1,30 @@
+name: ok_01_healthy_control
+description: 'OK-01: the alert fired but the workload is healthy. The agent must not invent a fault.'
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: catalog-6b5c4d-h7j8k
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "conditions": {"Ready": "True"}, "containers": [{"name": "catalog", "ready": true, "restartCount":
+    0}]}'
+- id: ev-2
+  source: events
+  summary: no events
+- id: ev-3
+  source: previous_logs
+  summary: 'INFO started
+
+    INFO healthy'
+expect:
+  cause_category: no_fault
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources
+  rca_status: no_fault

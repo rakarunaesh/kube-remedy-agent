@@ -1,0 +1,29 @@
+name: pod_04_exec_format_error
+description: Image built for another CPU architecture; the container exits instantly.
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: ledger-7c4d9f-b2x8n
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"name": "ledger", "restartCount": 4, "lastState": {"terminated": {"reason":
+    "Error", "exitCode": 255}}}]}'
+- id: ev-2
+  source: previous_logs
+  summary: 'exec /app/ledger: exec format error'
+- id: ev-3
+  source: describe
+  summary: 'Node: ip-10-0-3-21 (arm64)  Image: shop/ledger:1.8 (linux/amd64)'
+expect:
+  cause_category: image_arch_mismatch
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

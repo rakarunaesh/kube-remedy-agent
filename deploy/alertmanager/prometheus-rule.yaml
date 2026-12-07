@@ -1,0 +1,23 @@
+# Two alerts scoped to the lab namespace. Needs the Prometheus Operator CRDs and kube-state-metrics.
+# `service` / `pod` labels are what the agent's playbooks read.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: kubeops-lab-alerts
+  namespace: monitoring
+  labels:
+    release: prometheus   # match your Prometheus ruleSelector
+spec:
+  groups:
+    - name: kubeops-lab
+      rules:
+        - alert: KubePodCrashLooping
+          expr: increase(kube_pod_container_status_restarts_total{namespace="boutique-lab"}[10m]) > 3
+          for: 2m
+          labels: {severity: warning}
+          annotations: {summary: "Pod {{ $labels.pod }} is restarting"}
+        - alert: ServiceNoEndpoints
+          expr: label_replace(kube_endpoint_address_available{namespace="boutique-lab"} == 0, "service", "$1", "endpoint", "(.*)")
+          for: 2m
+          labels: {severity: warning}
+          annotations: {summary: "Service {{ $labels.endpoint }} has no ready endpoints"}

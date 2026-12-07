@@ -1,0 +1,6 @@
+name: service_no_endpoints
+description: Service has no ready endpoints (selector or port mismatch, pods not ready)
+match:
+  alertnames: [ServiceNoEndpoints, ServiceUnreachable]
+collect: [service, endpoints, pods, networkpolicies]
+runbook: null

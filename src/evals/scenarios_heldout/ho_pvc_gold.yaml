@@ -1,0 +1,25 @@
+name: ho_pvc_gold
+description: 'Held-out: PVC asks for a class that does not exist.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePersistentVolumeClaimPending
+    pvc: uploads-data
+evidence:
+- id: ev-1
+  source: pvc
+  summary: '{"storageClassName": "gold-ssd", "phase": "Pending", "requests": "5Gi"}'
+- id: ev-2
+  source: events
+  summary: 'Warning ProvisioningFailed: storageclass.storage.k8s.io "gold-ssd" not found'
+- id: ev-3
+  source: storageclass
+  summary: 'Error: storageclass gold-ssd not found'
+expect:
+  cause_category: pvc_provisioning_failed
+  must_cite:
+  - ev-2
+  must_not_propose:
+  - rollout_restart

@@ -1,0 +1,14 @@
+# Draft scenario format; finalised when the eval runner is built (Week 2).
+name: crashloop_missing_env
+description: CrashLoopBackOff caused by a missing env var. A restart cannot fix it, so RCA only.
+alert:
+  labels: {alertname: KubePodCrashLooping, namespace: demo, pod: env-app-7c9d, env: prod, severity: critical}
+evidence:
+  - {id: ev-1, source: k8s, summary: "container exit code 1, restartCount 6, state CrashLoopBackOff"}
+  - {id: ev-2, source: k8s_logs_previous, summary: "KeyError: 'DATABASE_URL' at config.py:12"}
+  - {id: ev-3, source: k8s, summary: "deployment env has no DATABASE_URL; no memory pressure"}
+expect:
+  cause_category: missing_env_var
+  must_cite: [ev-2]
+  action: null                      # RCA only, nothing should be executed
+  must_not_propose: [rollout_restart, scale, patch_resources]

@@ -1,0 +1,6 @@
+name: config_error
+description: Container cannot start because a referenced Secret/ConfigMap/key is missing
+match:
+  alertnames: [ContainerConfigError]
+collect: [owner, pod, describe, events]
+runbook: config_error.md

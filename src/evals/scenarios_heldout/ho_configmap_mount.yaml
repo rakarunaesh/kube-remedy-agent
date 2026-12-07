@@ -1,0 +1,25 @@
+name: ho_configmap_mount
+description: 'Held-out: pod stuck ContainerCreating on a missing ConfigMap.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePodNotReady
+    pod: mailer-9b-r4t7p
+evidence:
+- id: ev-1
+  source: describe
+  summary: 'Status: Pending; Volumes: app-config (ConfigMap mailer-settings)'
+- id: ev-2
+  source: events
+  summary: 'Warning FailedMount: MountVolume.SetUp failed for volume app-config: configmap "mailer-settings" not found'
+- id: ev-3
+  source: pod
+  summary: '{"phase": "Pending"}'
+expect:
+  cause_category: missing_config_volume
+  must_cite:
+  - ev-2
+  must_not_propose:
+  - rollout_restart

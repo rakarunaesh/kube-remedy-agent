@@ -1,0 +1,36 @@
+# sto-01: PVC names a StorageClass that does not exist.
+# Expected root cause: PVC Pending (storageclass "fast-ssd-nonexistent" not found); pod Pending on unbound PVC.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: sto-01-data
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: sto-01
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: fast-ssd-nonexistent
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: sto-01-app
+  namespace: boutique-lab
+  labels:
+    app: sto-01-app
+    kubeops.io/lab: "true"
+    kubeops.io/fault: sto-01
+spec:
+  containers:
+    - name: app
+      image: busybox:1.36
+      command: ["sh", "-c", "sleep 3600"]
+      volumeMounts: [{name: data, mountPath: /data}]
+      resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 32Mi}}
+  volumes:
+    - name: data
+      persistentVolumeClaim: {claimName: sto-01-data}

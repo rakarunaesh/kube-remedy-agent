@@ -1,0 +1,35 @@
+name: net_02_port_mismatch
+description: 'NET-02: Service targetPort is not the port the container listens on.'
+alert:
+  labels:
+    alertname: ServiceUnreachable
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    service: web
+evidence:
+- id: ev-1
+  source: service
+  summary: '{"type": "ClusterIP", "selector": {"app": "web"}, "ports": [{"port": 80, "targetPort": 8081}]}'
+- id: ev-2
+  source: endpoints
+  summary: '{"service": "web", "ready_endpoints": 2, "slices": [{"ready": 2, "not_ready": 0, "ports": [8081]}]}'
+- id: ev-3
+  source: previous_logs
+  summary: 'listening on :8080
+
+    GET /healthz 200
+
+    connection refused by caller to port 8081'
+- id: ev-4
+  source: networkpolicies
+  summary: no network policies
+expect:
+  cause_category: service_port_mismatch
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

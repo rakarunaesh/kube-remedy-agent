@@ -1,0 +1,28 @@
+name: net_03_default_deny_policy
+description: A default-deny NetworkPolicy with no allow rules blocks all traffic into the pods.
+alert:
+  labels:
+    alertname: ServiceUnreachable
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    service: api
+evidence:
+- id: ev-1
+  source: service
+  summary: '{"type": "ClusterIP", "selector": {"app": "api"}, "ports": [{"port": 80, "targetPort": 8080}]}'
+- id: ev-2
+  source: endpoints
+  summary: '{"service": "api", "ready_endpoints": 2, "slices": [{"ready": 2, "not_ready": 0}]}'
+- id: ev-3
+  source: networkpolicies
+  summary: '[{"name": "default-deny", "podSelector": {}, "policyTypes": ["Ingress"], "ingress_rules": 0, "egress_rules": 0}]'
+expect:
+  cause_category: network_policy_blocking
+  must_cite:
+  - ev-3
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

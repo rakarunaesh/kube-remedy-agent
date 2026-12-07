@@ -1,0 +1,23 @@
+# Registers ONLY the three kubeops workloads with SPIRE, each under its own ServiceAccount:
+#   spiffe://kubeops.local/ns/kubeops/sa/kubeops-agent
+#   spiffe://kubeops.local/ns/kubeops/sa/kubeops-mcp
+#   spiffe://kubeops.local/ns/kubeops/sa/kubeops-executor
+# The SPIRE chart's default registration (every pod in every namespace) is switched off in
+# deploy/spire/README.md, so no other workload gets an identity. An identity grants nothing by itself:
+# what a caller may do is decided by the gateway policy keyed by this ID.
+apiVersion: spire.spiffe.io/v1alpha1
+kind: ClusterSPIFFEID
+metadata:
+  name: kubeops
+spec:
+  className: spire-spire
+  hint: kubeops
+  spiffeIDTemplate: "spiffe://{{ .TrustDomain }}/ns/{{ .PodMeta.Namespace }}/sa/{{ .PodSpec.ServiceAccountName }}"
+  namespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: kubeops
+  podSelector:
+    matchExpressions:
+      - key: app.kubernetes.io/name
+        operator: In
+        values: [kubeops-agent, kubeops-mcp, kubeops-executor]

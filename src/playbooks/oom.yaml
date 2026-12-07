@@ -1,0 +1,6 @@
+name: oom
+description: Container killed for exceeding its memory limit (exit 137)
+match:
+  alertnames: [ContainerOOMKilled]
+collect: [owner, pod, describe, events, previous_logs, top]
+runbook: oom.md

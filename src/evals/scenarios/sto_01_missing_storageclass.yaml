@@ -1,0 +1,23 @@
+name: sto_01_missing_storageclass
+description: 'STO-01: PVC references a StorageClass that does not exist.'
+alert:
+  labels:
+    alertname: KubePersistentVolumeClaimPending
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    persistentvolumeclaim: data
+evidence:
+- id: ev-1
+  source: pvc
+  summary: '{"phase": "Pending", "storageClassName": "fast-ssd", "requested": "1Gi", "events": ["Warning ProvisioningFailed:
+    storageclass.storage.k8s.io \"fast-ssd\" not found"]}'
+expect:
+  cause_category: pvc_provisioning_failed
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

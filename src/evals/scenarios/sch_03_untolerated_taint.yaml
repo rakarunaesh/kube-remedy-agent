@@ -1,0 +1,30 @@
+name: sch_03_untolerated_taint
+description: Every node carries a taint the pod does not tolerate.
+alert:
+  labels:
+    alertname: PodUnschedulable
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: gpu-job-6b5a4c-d8f7g
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Pending", "conditions": {"PodScheduled": "False"}}'
+- id: ev-2
+  source: events
+  summary: 'Warning FailedScheduling: 0/3 nodes are available: 3 node(s) had untolerated taint {dedicated: gpu}. Unschedulable
+    pod, no preemption possible.'
+- id: ev-3
+  source: node_conditions
+  summary: '{"unschedulable": false, "taints": [{"key": "dedicated", "value": "gpu", "effect": "NoSchedule"}], "conditions":
+    {"Ready": "True"}}'
+expect:
+  cause_category: unschedulable
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

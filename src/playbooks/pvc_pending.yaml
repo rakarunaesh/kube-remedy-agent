@@ -1,0 +1,6 @@
+name: pvc_pending
+description: PersistentVolumeClaim stuck Pending (missing StorageClass, provisioning failure)
+match:
+  alertnames: [PersistentVolumeClaimPending, KubePersistentVolumeClaimPending]
+collect: [pvc]
+runbook: null

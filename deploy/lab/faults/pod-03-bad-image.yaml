@@ -1,0 +1,22 @@
+# pod-03: image tag does not exist.
+# Expected root cause: ImagePullBackOff / ErrImagePull, tag "nginx:1.27-does-not-exist" not found.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-03-bad-image
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: pod-03
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: pod-03-bad-image}
+  template:
+    metadata:
+      labels: {app: pod-03-bad-image, kubeops.io/lab: "true", kubeops.io/fault: pod-03}
+    spec:
+      containers:
+        - name: app
+          image: nginx:1.27-does-not-exist
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 64Mi}}

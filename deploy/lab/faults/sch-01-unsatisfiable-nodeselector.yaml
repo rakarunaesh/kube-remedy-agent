@@ -1,0 +1,24 @@
+# sch-01: nodeSelector no node satisfies.
+# Expected root cause: FailedScheduling, "0/N nodes match Pod's node affinity/selector" (disktype=quantum).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sch-01-app
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: sch-01
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: sch-01-app}
+  template:
+    metadata:
+      labels: {app: sch-01-app, kubeops.io/lab: "true", kubeops.io/fault: sch-01}
+    spec:
+      nodeSelector:
+        disktype: quantum
+      containers:
+        - name: app
+          image: registry.k8s.io/pause:3.9
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 16Mi}}

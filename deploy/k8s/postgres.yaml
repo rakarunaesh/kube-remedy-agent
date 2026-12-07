@@ -1,0 +1,70 @@
+# Postgres for the lab (kind or any cluster with a default StorageClass).
+# For EKS use RDS or Aurora instead: set DATABASE_URL in kubeops-agent-secrets and skip this file.
+#
+# Create the credentials Secret first (never commit the password):
+#   kubectl -n kubeops create secret generic postgres-credentials \
+#     --from-literal=POSTGRES_USER=copilot --from-literal=POSTGRES_PASSWORD=<password> \
+#     --from-literal=POSTGRES_DB=copilot
+#
+# The pod keeps the label `app: postgres`, which the agent's NetworkPolicy rules select
+# (see deploy/helm/kubeops/values-kind.yaml). Data lives on a PersistentVolumeClaim, so it
+# survives container restarts and pod rescheduling. It does NOT survive deleting the PVC or the cluster.
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: kubeops
+  labels: {app: postgres}
+spec:
+  selector: {app: postgres}
+  ports:
+    - {name: pg, port: 5432, targetPort: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: kubeops
+  labels: {app: postgres}
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels: {app: postgres}
+  template:
+    metadata:
+      labels: {app: postgres}
+    spec:
+      securityContext:
+        fsGroup: 999   # the postgres user in the image; lets it write to the volume
+      containers:
+        - name: postgres
+          image: pgvector/pgvector:pg16
+          ports:
+            - {name: pg, containerPort: 5432}
+          envFrom:
+            - secretRef: {name: postgres-credentials}
+          env:
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}   # subdirectory: the volume root has lost+found
+          readinessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 5
+            periodSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d \"$POSTGRES_DB\""]
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests: {storage: 1Gi}

@@ -1,0 +1,149 @@
+"""Collect evidence for an incident: run the playbook's collectors in parallel, never crash.
+
+Each source result is redacted, stored raw (for replay), capped, and turned into an evidence item.
+A failing source becomes an evidence item that says so (the agent must cope with missing data).
+"""
+
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
+from typing import Any
+
+from adapters.k8s import K8sReader
+from core.evidence import DEFAULT_CAPS, build_evidence
+from core.evidence_store import EvidenceStore, RawEvidence
+from core.triage import GENERIC, Playbook
+
+
+@dataclass(frozen=True)
+class Target:
+    namespace: str = ""
+    pod: str = ""
+    deployment: str = ""
+    service: str = ""
+    pvc: str = ""
+    hpa: str = ""
+    job: str = ""
+
+
+# collector name -> (evidence kind, function(k8s, target) -> text)
+COLLECTORS: dict[str, tuple[str, Callable[[K8sReader, Target], str]]] = {
+    "owner": ("text", lambda k, t: k.owner_of(t.namespace, t.pod)),
+    "pod": ("pod", lambda k, t: k.get_pod(t.namespace, t.pod)),
+    "describe": ("describe", lambda k, t: k.describe_pod(t.namespace, t.pod)),
+    "events": ("events", lambda k, t: k.pod_events(t.namespace, t.pod)),
+    "previous_logs": ("logs", lambda k, t: k.pod_logs(t.namespace, t.pod, previous=True)),
+    "top": ("top", lambda k, t: k.top_pod(t.namespace, t.pod)),
+    "deployment": ("describe", lambda k, t: k.get_deployment(t.namespace, t.deployment)),
+    "replicasets": ("describe", lambda k, t: k.list_replicasets(t.namespace, t.deployment)),
+    "service": ("pod", lambda k, t: k.get_service(t.namespace, t.service)),
+    "endpoints": ("text", lambda k, t: k.list_endpointslices(t.namespace, t.service)),
+    "networkpolicies": ("text", lambda k, t: k.list_networkpolicies(t.namespace)),
+    "pvc": ("describe", lambda k, t: k.get_pvc(t.namespace, t.pvc)),
+    "pods": ("text", lambda k, t: k.list_pods(t.namespace)),
+    "namespace_events": ("events", lambda k, t: k.namespace_events(t.namespace)),
+    "hpa": ("describe", lambda k, t: k.get_hpa(t.namespace, t.hpa)),
+    "job": ("describe", lambda k, t: k.get_job(t.namespace, t.job)),
+    "pdbs": ("text", lambda k, t: k.list_pdbs(t.namespace)),
+    "quota": ("describe", lambda k, t: k.get_resourcequota(t.namespace)),
+}
+# collector -> the alert-derived target field it needs (besides namespace)
+REQUIRES = {
+    "owner": "pod",
+    "pod": "pod",
+    "describe": "pod",
+    "events": "pod",
+    "previous_logs": "pod",
+    "top": "pod",
+    "deployment": "deployment",
+    "replicasets": "deployment",
+    "service": "service",
+    "endpoints": "service",
+    "networkpolicies": "namespace",
+    "pvc": "pvc",
+    "pods": "namespace",
+    "namespace_events": "namespace",
+    "hpa": "hpa",
+    "job": "job",
+    "pdbs": "namespace",
+    "quota": "namespace",
+}
+
+
+def target_from_state(state: dict[str, Any]) -> Target:
+    labels = state.get("alert", {}).get("labels", {})
+    return Target(
+        namespace=labels.get("namespace", ""),
+        pod=labels.get("pod", ""),
+        deployment=labels.get("deployment", ""),
+        service=labels.get("service", ""),
+        pvc=labels.get("persistentvolumeclaim") or labels.get("pvc", ""),
+        hpa=labels.get("horizontalpodautoscaler") or labels.get("hpa", ""),
+        job=labels.get("job_name") or labels.get("job", ""),
+    )
+
+
+def run_source(k8s: K8sReader, target: Target, name: str) -> tuple[str, str, str, bool]:
+    kind, fn = COLLECTORS[name]
+    missing = REQUIRES[name]
+    if not target.namespace or not getattr(target, missing):
+        return name, kind, f"alert has no {missing}/namespace label; cannot run {name}", True
+    try:
+        return name, kind, fn(k8s, target), False
+    except Exception as e:  # noqa: BLE001  a broken source must not kill the incident
+        return name, kind, f"collector '{name}' failed: {type(e).__name__}: {e}", True
+
+
+def _to_evidence(
+    results: list[tuple[str, str, str, bool]], start: int, caps: dict[str, tuple[int, str]] | None
+) -> tuple[list[dict], list[RawEvidence]]:
+    evidence: list[dict] = []
+    raw: list[RawEvidence] = []
+    for i, (name, kind, text, failed) in enumerate(results, start=start):
+        ev, clean = build_evidence(f"ev-{i}", name, kind, text, caps or DEFAULT_CAPS, failed)
+        evidence.append(ev)
+        raw.append(RawEvidence(ev["id"], name, kind, clean, failed))
+    return evidence, raw
+
+
+def make_collect(
+    k8s: K8sReader,
+    playbooks: dict[str, Playbook],
+    store: EvidenceStore | None = None,
+    caps: dict[str, tuple[int, str]] | None = None,
+    max_workers: int = 5,
+) -> Callable[[dict[str, Any]], list[dict]]:
+    def collect(state: dict[str, Any]) -> list[dict]:
+        target = target_from_state(state)
+        pb = playbooks.get(state.get("playbook") or GENERIC) or playbooks[GENERIC]
+        with ThreadPoolExecutor(max_workers=max_workers) as pool:
+            results = list(pool.map(lambda n: run_source(k8s, target, n), pb.collect))
+        evidence, raw = _to_evidence(results, 1, caps)  # playbook order -> stable ids
+        if store is not None and state.get("incident_id"):
+            store.save(state["incident_id"], state.get("attempts", 0), raw)
+        return evidence
+
+    return collect
+
+
+def make_collect_more(
+    k8s: K8sReader,
+    store: EvidenceStore | None = None,
+    caps: dict[str, tuple[int, str]] | None = None,
+) -> Callable[[dict[str, Any], list[str]], list[dict]]:
+    """Follow-up collection for the diagnostic loop: only known collectors, new evidence ids."""
+
+    def more(state: dict[str, Any], sources: list[str]) -> list[dict]:
+        have = {e["source"] for e in state.get("evidence", [])}
+        names = [n for n in dict.fromkeys(sources) if n in COLLECTORS and n not in have]
+        if not names:
+            return []
+        target = target_from_state(state)
+        results = [run_source(k8s, target, n) for n in names]
+        start = len(state.get("evidence", [])) + 1
+        evidence, raw = _to_evidence(results, start, caps)
+        if store is not None and state.get("incident_id"):
+            store.append(state["incident_id"], state.get("attempts", 0), raw)
+        return evidence
+
+    return more

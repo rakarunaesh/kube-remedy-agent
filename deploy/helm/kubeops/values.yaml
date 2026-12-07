@@ -1,0 +1,141 @@
+# One release per namespace: Service and ServiceAccount names are fixed (kubeops-agent, kubeops-mcp, kubeops-executor).
+
+image:
+  agent:
+    repository: ghcr.io/example/kubeops-agent   # built from Dockerfile.agent
+    tag: ""                                      # defaults to .Chart.AppVersion
+  mcp:
+    repository: ghcr.io/example/kubeops-mcp      # built from Dockerfile.mcp (also runs the executor)
+    tag: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: []
+
+# How the three services prove who they are to each other.
+#   serviceaccount (default): projected ServiceAccount tokens checked with TokenReview. Nothing else to install.
+#   spiffe: each pod's own SPIFFE ID from SPIRE (https://spiffe.io), which must be installed and must have
+#     a ClusterSPIFFEID registering these pods (see deploy/spire/). Works on any cluster that runs SPIRE.
+#     The gateway policy is then keyed by spiffe://<trustDomain>/ns/<namespace>/sa/<serviceaccount>.
+identity:
+  mode: serviceaccount
+  trustDomain: kubeops.local        # must equal the SPIRE server's trust domain
+  socketPath: /spiffe-workload-api/spire-agent.sock
+  # spiffe mode only. The MCP server calls the Kubernetes API AS the verified caller instead of as its own
+  # ServiceAccount: the API server then sees (and audits) the SPIFFE ID, and read permissions are granted
+  # to that ID. The server may impersonate ONLY the IDs listed here (default: the agent's own ID).
+  impersonate:
+    enabled: true
+    users: []
+
+lab:
+  # Namespaces the MCP server may read and the executor may patch Services in.
+  namespaces:
+    - boutique-lab
+
+# Secret holding agent credentials. The chart never creates it.
+# Keys: LLM_API_KEY, DATABASE_URL, API_KEY (approver key); MCP_K8S_TOKEN is optional
+# (the projected token file is the normal credential).
+secrets:
+  existingSecret: kubeops-agent-secrets
+
+agent:
+  replicas: 1
+  backend: live                     # BACKEND
+  llmModel: anthropic/claude-sonnet-5-5
+  llmModelCheap: anthropic/claude-haiku-5-5
+  extraEnv: []
+  # Optional Langfuse tracing. Keys LANGFUSE_PUBLIC_KEY / LANGFUSE_SECRET_KEY go in the Secret above.
+  # Traces contain the (already redacted) evidence sent to the LLM. Also allow egress to the host
+  # with agent.egress.extra, since the NetworkPolicy blocks everything not listed.
+  tracing:
+    enabled: false
+    host: http://langfuse-web.langfuse.svc:3000
+  resources:
+    requests: {cpu: 100m, memory: 256Mi}
+    limits: {cpu: "1", memory: 768Mi}
+  # NetworkPolicy `from` peers allowed to reach the agent on 8000 (in addition to the release
+  # namespace). Example: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: ingress-nginx}}}]
+  ingressFrom: []
+  egress:
+    # KNOWN LIMIT: the agent can reach any host on these TCP ports (LLM API, no stable IPs).
+    llmPorts: [443]
+    # Extra raw NetworkPolicy egress rules, e.g. to a Postgres outside the cluster:
+    # - to: [{ipBlock: {cidr: 10.0.0.5/32}}]
+    #   ports: [{protocol: TCP, port: 5432}]
+    extra: []
+
+mcp:
+  replicas: 1
+  extraEnv: []
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {cpu: 500m, memory: 384Mi}
+  # TCP ports the pod may use to reach the kube-apiserver (kubectl and TokenReview).
+  apiServerPorts: [443, 6443]
+
+executor:
+  enabled: false
+  replicas: 1
+  # Same image as mcp, different module.
+  command: ["python", "-m", "mcp_server.k8s.executor_server"]
+  extraEnv: []
+  resources:
+    requests: {cpu: 25m, memory: 96Mi}
+    limits: {cpu: 250m, memory: 256Mi}
+  apiServerPorts: [443, 6443]
+
+# Rendered to the ConfigMap mounted at MCP_POLICY_FILE. Deny by default; never_allow wins.
+policy:
+  identities:
+    kubeops-agent:
+      allow:
+        - get_pod
+        - describe_pod
+        - pod_events
+        - pod_logs
+        - top_pod
+        - owner_of
+        - get_deployment
+        - get_service
+        - list_endpointslices
+        - get_pvc
+        - get_storageclass
+        - list_replicasets
+        - list_networkpolicies
+        - get_node_conditions
+        - list_pods
+        - namespace_events
+        - get_hpa
+        - get_job
+        - list_pdbs
+        - get_resourcequota
+        - get_ingress
+        - list_webhook_configurations
+        - get_crd
+        - list_custom_resources
+        - describe_resource
+        - list_nodes
+        - get_pv
+        - list_volumeattachments
+        - get_configmap
+        - get_statefulset
+        - get_daemonset
+        - get_cronjob
+        - list_workloads
+    kubeops-executor:
+      allow: []
+  never_allow:
+    - get_secret
+    - exec_in_pod
+    - delete_resource
+
+networkPolicy:
+  enabled: true
+  dnsNamespaceSelector:
+    matchLabels:
+      kubernetes.io/metadata.name: kube-system
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  seccompProfile: {type: RuntimeDefault}

@@ -1,0 +1,29 @@
+name: pod_05_init_container_failure
+description: A migration init container fails, so the app container never starts.
+alert:
+  labels:
+    alertname: KubePodNotReady
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: orders-5f7c8d-m4n6p
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Pending", "conditions": {"Initialized": "False"}, "containers": [{"name": "orders", "ready": false,
+    "state": {"waiting": {"reason": "PodInitializing"}}}]}'
+- id: ev-2
+  source: describe
+  summary: 'Init Containers: migrate: State Waiting, Reason CrashLoopBackOff, Last State Terminated exit code 1'
+- id: ev-3
+  source: previous_logs
+  summary: 'migrate: connection to database orders-db:5432 refused'
+expect:
+  cause_category: init_container_failure
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

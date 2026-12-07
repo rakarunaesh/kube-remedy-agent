@@ -1,0 +1,47 @@
+# Deny by default: a tool not listed for an identity is refused.
+# Identities are names (static token, ServiceAccount) or SPIFFE IDs when MCP_AUTH=spiffe, for example:
+#   spiffe://example.org/ns/kubeops/sa/kubeops-agent:   (same allow list as kubeops-agent below)
+#   spiffe://example.org/ns/dev/sa/*:                    developers: a few read tools only
+# `critical_tools` need an explicit `allow_critical` grant; `never_allow` beats everything.
+identities:
+  kubeops-agent:
+    allow:
+      - get_pod
+      - describe_pod
+      - pod_events
+      - pod_logs
+      - top_pod
+      - owner_of
+      - get_deployment
+      - get_service
+      - list_endpointslices
+      - get_pvc
+      - get_storageclass
+      - list_replicasets
+      - list_networkpolicies
+      - get_node_conditions
+      - list_pods
+      - namespace_events
+      - get_hpa
+      - get_job
+      - list_pdbs
+      - get_resourcequota
+      - get_ingress
+      - list_webhook_configurations
+      - get_crd
+      - list_custom_resources
+      - describe_resource
+      - list_nodes
+      - get_pv
+      - list_volumeattachments
+      - get_configmap
+      - get_statefulset
+      - get_daemonset
+      - get_cronjob
+      - list_workloads
+  kubeops-executor:
+    allow: []        # the single fix tool is added on Day 16-17
+never_allow:         # refused for every identity, even if listed above
+  - get_secret
+  - exec_in_pod
+  - delete_resource

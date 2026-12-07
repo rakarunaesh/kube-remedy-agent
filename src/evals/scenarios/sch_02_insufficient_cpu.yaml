@@ -1,0 +1,29 @@
+name: sch_02_insufficient_cpu
+description: Requests exceed what any node can still offer.
+alert:
+  labels:
+    alertname: PodUnschedulable
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: batch-7d6c5b-q1r2s
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Pending", "conditions": {"PodScheduled": "False"}}'
+- id: ev-2
+  source: events
+  summary: 'Warning FailedScheduling: 0/4 nodes are available: 4 Insufficient cpu. preemption: 0/4 nodes are available: 4
+    No preemption victims found for incoming pod.'
+- id: ev-3
+  source: describe
+  summary: 'Status: Pending  Reason: Unschedulable  Requests: cpu 6'
+expect:
+  cause_category: unschedulable
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

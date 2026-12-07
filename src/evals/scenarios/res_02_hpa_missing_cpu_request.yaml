@@ -1,0 +1,27 @@
+name: res_02_hpa_missing_cpu_request
+description: HPA cannot compute utilisation because the container sets no CPU request.
+alert:
+  labels:
+    alertname: KubeHpaReplicasMismatch
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    horizontalpodautoscaler: web
+evidence:
+- id: ev-1
+  source: hpa
+  summary: '{"min": 2, "max": 6, "current": 2, "desired": 2, "currentMetrics": null, "conditions": [{"type": "ScalingActive",
+    "status": "False", "reason": "FailedGetResourceMetric", "message": "failed to get cpu utilization: missing request for
+    cpu in container web"}]}'
+- id: ev-2
+  source: namespace_events
+  summary: 'Warning FailedGetResourceMetric HorizontalPodAutoscaler/web: missing request for cpu'
+expect:
+  cause_category: hpa_misconfigured
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

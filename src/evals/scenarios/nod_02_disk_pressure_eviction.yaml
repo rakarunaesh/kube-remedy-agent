@@ -1,0 +1,29 @@
+name: nod_02_disk_pressure_eviction
+description: Pods evicted because the node ran low on ephemeral storage.
+alert:
+  labels:
+    alertname: KubePodEvicted
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: api-7a6b5c-z2x1c
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Failed", "reason": "Evicted"}'
+- id: ev-2
+  source: events
+  summary: 'Warning Evicted: The node was low on resource: ephemeral-storage. Threshold quantity: 10%, available: 7%. Container
+    api was using 3Gi.'
+- id: ev-3
+  source: node_conditions
+  summary: '{"conditions": {"Ready": "True", "DiskPressure": "True"}}'
+expect:
+  cause_category: node_resource_pressure
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

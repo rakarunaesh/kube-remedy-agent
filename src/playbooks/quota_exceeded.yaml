@@ -1,0 +1,6 @@
+name: quota_exceeded
+description: Pods or objects rejected because a ResourceQuota is used up
+match:
+  alertnames: [KubeQuotaExceeded, KubeQuotaFullyUsed]
+collect: [quota, namespace_events]
+runbook: null

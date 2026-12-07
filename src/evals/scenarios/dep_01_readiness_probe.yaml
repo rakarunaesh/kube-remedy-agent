@@ -1,0 +1,26 @@
+name: dep_01_readiness_probe
+description: 'DEP-01: readiness probe path returns 503, pods never become Ready.'
+alert:
+  labels:
+    alertname: KubePodNotReady
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: checkout-7f8d9c-r5t6y
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "conditions": {"Ready": "False"}, "containers": [{"name": "checkout", "ready": false, "restartCount":
+    0}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning Unhealthy x20: Readiness probe failed: HTTP probe failed with statuscode: 503'
+expect:
+  cause_category: probe_failure
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources

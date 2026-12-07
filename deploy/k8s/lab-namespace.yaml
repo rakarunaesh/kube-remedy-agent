@@ -1,0 +1,7 @@
+# Disposable lab namespace for fault injection. Never inject faults into boutique-app (ArgoCD managed).
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: boutique-lab
+  labels:
+    kubeops/lab: "true"

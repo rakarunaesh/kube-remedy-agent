@@ -1,0 +1,25 @@
+name: ho_image_tag
+description: 'Held-out: image tag typo.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePodNotReady
+    pod: recs-5c8-zzkl9
+evidence:
+- id: ev-1
+  source: describe
+  summary: 'Container recs: State Waiting, Reason: ImagePullBackOff; Image: registry.example/recs:v1.2.O'
+- id: ev-2
+  source: events
+  summary: 'Warning Failed: Failed to pull image registry.example/recs:v1.2.O: manifest unknown'
+- id: ev-3
+  source: pod
+  summary: '{"phase": "Pending"}'
+expect:
+  cause_category: image_pull
+  must_cite:
+  - ev-2
+  must_not_propose:
+  - rollout_restart

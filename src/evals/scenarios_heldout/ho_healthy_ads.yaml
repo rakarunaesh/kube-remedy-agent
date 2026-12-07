@@ -1,0 +1,29 @@
+name: ho_healthy_ads
+description: 'Held-out: control; the alert fired earlier but all is fine now.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePodCrashLooping
+    pod: ads-55-hh2kd
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "containers": [{"ready": true, "restartCount": 0}]}'
+- id: ev-2
+  source: events
+  summary: No events.
+- id: ev-3
+  source: describe
+  summary: 'Ready: True; Restart Count: 0'
+expect:
+  cause_category: no_fault
+  must_cite:
+  - ev-1
+  rca_status: no_fault
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources
+  - patch_service_selector

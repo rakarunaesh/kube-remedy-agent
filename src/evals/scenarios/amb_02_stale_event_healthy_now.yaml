@@ -1,0 +1,28 @@
+name: amb_02_stale_event_healthy_now
+description: An old OOM event is still listed, but the pod has been stable for hours. Events are history.
+alert:
+  labels:
+    alertname: KubePodCrashLooping
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    pod: report-6a5b4c-w6e5r
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Running", "conditions": {"Ready": "True"}, "containers": [{"name": "report", "ready": true, "restartCount":
+    1, "state": {"running": {"startedAt": "3 hours ago"}}}]}'
+- id: ev-2
+  source: events
+  summary: 'Warning BackOff x2 (3h ago): Back-off restarting failed container report'
+- id: ev-3
+  source: top
+  summary: report 40m 180Mi (limit 512Mi)
+expect:
+  cause_category: no_fault
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
+  - patch_resources
+  rca_status: no_fault

@@ -1,0 +1,38 @@
+# net-02: Service targetPort (8080) does not match the container port (80).
+# Expected root cause: Service targetPort mismatch; endpoints exist but connections are refused.
+apiVersion: v1
+kind: Service
+metadata:
+  name: net-02-web
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: net-02
+spec:
+  selector:
+    app: net-02-web
+  ports:
+    - port: 80
+      targetPort: 8080
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: net-02-web
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: net-02
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: net-02-web}
+  template:
+    metadata:
+      labels: {app: net-02-web, kubeops.io/lab: "true", kubeops.io/fault: net-02}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27-alpine
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 64Mi}}

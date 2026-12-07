@@ -1,0 +1,95 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kubeops-mcp
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubeops.selector" "kubeops-mcp" | nindent 4 }}
+    {{- include "kubeops.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.mcp.replicas }}
+  selector:
+    matchLabels:
+      {{- include "kubeops.selector" "kubeops-mcp" | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "kubeops.selector" "kubeops-mcp" | nindent 8 }}
+        {{- include "kubeops.labels" . | nindent 8 }}
+      annotations:
+        checksum/policy: {{ include (print $.Template.BasePath "/configmap-policy.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: kubeops-mcp
+      automountServiceAccountToken: true   # needed: kubectl and TokenReview call the API server
+      securityContext:
+        {{- toYaml .Values.podSecurityContext | nindent 8 }}
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: mcp
+          image: {{ include "kubeops.mcpImage" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - {name: mcp, containerPort: 8080}
+          env:
+            - {name: HOME, value: /tmp}
+            - {name: MCP_HOST, value: 0.0.0.0}
+            - {name: MCP_PORT, value: "8080"}
+            - {name: MCP_ALLOWED_NAMESPACES, value: {{ join "," .Values.lab.namespaces | quote }}}
+            - {name: MCP_ALLOWED_HOSTS, value: "kubeops-mcp.{{ .Release.Namespace }}.svc:8080"}
+            - {name: MCP_POLICY_FILE, value: /etc/kubeops/policy.yaml}
+            {{- if eq .Values.identity.mode "spiffe" }}
+            - {name: MCP_AUTH, value: spiffe}
+            - {name: MCP_SPIFFE_TRUST_DOMAIN, value: {{ .Values.identity.trustDomain | quote }}}
+            - {name: MCP_SPIFFE_AUDIENCE, value: kubeops-mcp}
+            {{- include "kubeops.spiffeEnv" . | nindent 12 }}
+            {{- if include "kubeops.impersonating" . }}
+            - {name: MCP_IMPERSONATE, value: "1"}
+            {{- end }}
+            {{- else }}
+            - {name: MCP_AUTH, value: tokenreview}
+            - {name: MCP_TOKENREVIEW_AUDIENCE, value: kubeops-mcp}
+            {{- end }}
+            {{- with .Values.mcp.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          livenessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 20
+          readinessProbe:
+            tcpSocket: {port: mcp}
+            periodSeconds: 10
+          resources:
+            {{- toYaml .Values.mcp.resources | nindent 12 }}
+          securityContext:
+            {{- include "kubeops.containerSecurity" . | nindent 12 }}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: policy, mountPath: /etc/kubeops, readOnly: true}
+            {{- if eq .Values.identity.mode "spiffe" }}
+            {{- include "kubeops.spiffeMount" . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: tmp
+          emptyDir: {}
+        - name: policy
+          configMap: {name: kubeops-mcp-policy}
+        {{- if eq .Values.identity.mode "spiffe" }}
+        {{- include "kubeops.spiffeVolume" . | nindent 8 }}
+        {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kubeops-mcp
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "kubeops.selector" "kubeops-mcp" | nindent 4 }}
+  ports:
+    - {name: mcp, port: 8080, targetPort: mcp}

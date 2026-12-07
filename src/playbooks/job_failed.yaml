@@ -1,0 +1,6 @@
+name: job_failed
+description: Job exhausted its retries
+match:
+  alertnames: [KubeJobFailed]
+collect: [job, namespace_events]
+runbook: null

@@ -1,0 +1,38 @@
+# net-01: Service selector has a typo ("app: net-01-wbe" vs pod label "app: net-01-web").
+# Expected root cause: Service selects no pods -> empty Endpoints/EndpointSlice; pods are healthy.
+apiVersion: v1
+kind: Service
+metadata:
+  name: net-01-web
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: net-01
+spec:
+  selector:
+    app: net-01-wbe
+  ports:
+    - port: 80
+      targetPort: 80
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: net-01-web
+  namespace: boutique-lab
+  labels:
+    kubeops.io/lab: "true"
+    kubeops.io/fault: net-01
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: net-01-web}
+  template:
+    metadata:
+      labels: {app: net-01-web, kubeops.io/lab: "true", kubeops.io/fault: net-01}
+    spec:
+      containers:
+        - name: web
+          image: nginx:1.27-alpine
+          ports: [{containerPort: 80}]
+          resources: {requests: {cpu: 5m, memory: 8Mi}, limits: {cpu: 50m, memory: 64Mi}}

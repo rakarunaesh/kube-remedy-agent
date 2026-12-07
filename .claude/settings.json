@@ -1,0 +1,42 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./**/.env)",
+      "Edit(./.env)",
+      "Edit(./**/.env)",
+      "Write(./.env)",
+      "Write(./**/.env)",
+      "Bash(cat .env)",
+      "Bash(cat ./.env)",
+      "Bash(cat *.env)",
+      "Bash(less *.env)",
+      "Bash(head *.env)",
+      "Bash(tail *.env)",
+      "Bash(grep * .env)",
+      "Bash(source .env)",
+      "Bash(printenv *)",
+      "Bash(env)",
+      "Read(./**/.env.local)",
+      "Edit(./**/.env.local)",
+      "Write(./**/.env.local)",
+      "Read(./**/.env.development)",
+      "Edit(./**/.env.development)",
+      "Write(./**/.env.development)",
+      "Read(./**/.env.production)",
+      "Edit(./**/.env.production)",
+      "Write(./**/.env.production)",
+      "Read(./**/.env.staging)",
+      "Edit(./**/.env.staging)",
+      "Write(./**/.env.staging)",
+      "Read(./**/.env.test)",
+      "Edit(./**/.env.test)",
+      "Write(./**/.env.test)",
+      "Bash(cat *.env.*)",
+      "Bash(cp *.env *)",
+      "Bash(mv *.env *)",
+      "Bash(base64 *.env)",
+      "Bash(xxd *.env)"
+    ]
+  }
+}

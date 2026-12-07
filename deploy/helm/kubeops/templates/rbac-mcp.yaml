@@ -1,0 +1,160 @@
+# Read-only identity for kubeops-mcp. No Secrets, exec, delete, or wildcards.
+{{- range $ns := .Values.lab.namespaces }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: kubeops-reader
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kubeops.labels" $ | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "services", "persistentvolumeclaims", "resourcequotas", "configmaps"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apps"]
+    resources: ["deployments", "replicasets", "statefulsets", "daemonsets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["batch"]
+    resources: ["jobs", "cronjobs"]
+    verbs: ["get", "list"]
+  - apiGroups: ["autoscaling"]
+    resources: ["horizontalpodautoscalers"]
+    verbs: ["get", "list"]
+  - apiGroups: ["policy"]
+    resources: ["poddisruptionbudgets"]
+    verbs: ["get", "list"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list"]
+  - apiGroups: ["networking.k8s.io"]
+    resources: ["networkpolicies", "ingresses"]
+    verbs: ["get", "list"]
+  - apiGroups: ["metrics.k8s.io"]
+    resources: ["pods"]
+    verbs: ["get", "list"]
+  # Gateway API (read-only). Harmless where the CRDs are not installed.
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gateways", "httproutes", "referencegrants"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: kubeops-reader
+  namespace: {{ $ns }}
+  labels:
+    {{- include "kubeops.labels" $ | nindent 4 }}
+subjects:
+  {{- include "kubeops.readerSubjects" $ | nindent 2 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: kubeops-reader
+{{- end }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubeops-{{ .Release.Namespace }}-cluster-reader
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["storage.k8s.io"]
+    resources: ["storageclasses", "volumeattachments"]
+    verbs: ["get", "list"]
+  - apiGroups: [""]
+    resources: ["nodes", "persistentvolumes"]
+    verbs: ["get", "list"]
+  - apiGroups: ["gateway.networking.k8s.io"]
+    resources: ["gatewayclasses"]
+    verbs: ["get", "list"]
+  # Admission webhooks and CRDs (read-only). Custom resources are NOT granted here: add one
+  # Role rule per operator resource you want investigated (for example cert-manager certificates).
+  - apiGroups: ["admissionregistration.k8s.io"]
+    resources: ["validatingwebhookconfigurations", "mutatingwebhookconfigurations"]
+    verbs: ["get", "list"]
+  - apiGroups: ["apiextensions.k8s.io"]
+    resources: ["customresourcedefinitions"]
+    verbs: ["get", "list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubeops-{{ .Release.Namespace }}-cluster-reader
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+subjects:
+  {{- include "kubeops.readerSubjects" . | nindent 2 }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubeops-{{ .Release.Namespace }}-cluster-reader
+---
+# Lets the servers verify caller tokens (TokenReview). Create-only, no data access.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubeops-{{ .Release.Namespace }}-tokenreview
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+rules:
+  - apiGroups: ["authentication.k8s.io"]
+    resources: ["tokenreviews"]
+    verbs: ["create"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubeops-{{ .Release.Namespace }}-tokenreview
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: kubeops-mcp
+    namespace: {{ .Release.Namespace }}
+  {{- if .Values.executor.enabled }}
+  - kind: ServiceAccount
+    name: kubeops-executor
+    namespace: {{ .Release.Namespace }}
+  {{- end }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubeops-{{ .Release.Namespace }}-tokenreview
+{{- if include "kubeops.impersonating" . }}
+---
+# The MCP server may act ONLY as the listed SPIFFE IDs (and the standard authenticated group). It cannot
+# impersonate any other user, group or ServiceAccount, and holds no read permissions of its own.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: kubeops-{{ .Release.Namespace }}-impersonate
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+rules:
+  - apiGroups: [""]
+    resources: ["users"]
+    verbs: ["impersonate"]
+    resourceNames:
+      {{- include "kubeops.impersonatedUsers" . | nindent 6 }}
+  - apiGroups: [""]
+    resources: ["groups"]
+    verbs: ["impersonate"]
+    resourceNames: ["system:authenticated"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: kubeops-{{ .Release.Namespace }}-impersonate
+  labels:
+    {{- include "kubeops.labels" . | nindent 4 }}
+subjects:
+  - kind: ServiceAccount
+    name: kubeops-mcp
+    namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: kubeops-{{ .Release.Namespace }}-impersonate
+{{- end }}
