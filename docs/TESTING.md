@@ -22,7 +22,7 @@ Named so a reviewer can find them: `test_negative_security.py` (denied tools and
 `test_injection_paths.py` (log text cannot escape the evidence block), `test_redaction_shapes.py`, `test_trace_safety.py`,
 `test_audit_is_emitted.py` (gateway decisions reach the log), `test_impersonation.py`, `test_per_request_identity.py`,
 `test_spiffe_workload.py`, `test_chart_identity.py` (hardening, NetworkPolicy, RBAC on the rendered chart), `test_governance_docs.py`
-(tool table and both policy copies must match), `test_contracts.py`. Run one with `pytest -k <name>`. Currently 601 tests pass; ruff is clean
+(tool table and both policy copies must match), `test_contracts.py`. Run one with `pytest -k <name>`. Currently 582 tests pass; ruff is clean
 and mypy reports 5 known errors.
 
 ## Known limits

@@ -78,14 +78,6 @@ PYTHONPATH=src uv run python -m evals.runner --backend multi --runs 3 --fail-on-
 PYTHONPATH=src uv run python -m evals.runner --backend baseline --scenarios src/evals/scenarios_heldout   # held-out floor
 ```
 
-## Docker MCP server (read-only, for docker compose hosts)
-
-```bash
-PYTHONPATH=src uv run python -m mcp_server.docker.server
-```
-
-Tools: `list_containers`, `inspect_container`, `container_logs`, `container_stats`, `container_events`. Only `ps/inspect/logs/stats/events` are ever run; env var values are never returned. Point the docker CLI at a docker-socket-proxy (or a remote `--context`) instead of the raw `/var/run/docker.sock`. Not yet wired into the collector (see the stretch section in CHECKLIST.md).
-
 ## CLI (`kubeops`)
 
 A thin client over the API. It has no approval logic of its own: hash match, 409 on double approve and 410 on expiry are enforced by the server.

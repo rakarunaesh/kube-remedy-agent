@@ -20,14 +20,14 @@ approved and verified in a disposable lab namespace.
 - [x] LiteLLM structured output, token budget, versioned prompts (Langfuse hook exists, unverified; tracing is parked)
 
 ## Code layout
-- `src/mcp_server/k8s/`: `common.py` (read-only kubectl, impersonation flags), tool groups (`pods`, `workloads`, `network`, `storage`, `scheduling`, `extensions`, `describe`), `tools.py`, `server.py` (33 tools); `executor.py` + `executor_server.py` (the only write path); `src/mcp_server/docker/`
+- `src/mcp_server/k8s/`: `common.py` (read-only kubectl, impersonation flags), tool groups (`pods`, `workloads`, `network`, `storage`, `scheduling`, `extensions`, `describe`), `tools.py`, `server.py` (33 tools); `executor.py` + `executor_server.py` (the only write path)
 - `src/gateway/` (`policy.yaml`, `executor_policy.yaml`, `audit.py`, `middleware.py`, `policy.py`), `src/auth/` (`base`, `tokenreview`, `spiffe` JWT-SVID, `workload` SPIRE Workload API, `bearer` per-request token, `context`, `asgi`)
 - `src/core/`: `graph/`, `agents.py` (specialists), `knowledge.py` (runbooks + memory), `remediation.py` (execute/verify/rollback), `rca.py`, `collector.py`, `evidence.py` (redaction), `llm_nodes.py`, `config.py`
 - `src/core/sre/`: read-only reports `sweep.py` (scan), `changes.py`, `stats.py`, `handoff.py`, `common.py`
-- `src/api/` (FastAPI: incidents, webhook, approval, `/ops/*`), `src/cli/` (`main.py`, `reports.py`), `src/adapters/` (MCP, executor and Docker clients, `K8sReader` protocol)
+- `src/api/` (FastAPI: incidents, webhook, approval, `/ops/*`), `src/cli/` (`main.py`, `reports.py`), `src/adapters/` (MCP and executor clients, `K8sReader` protocol)
 - `src/runbooks/`, `src/playbooks/`, `src/evals/` (`scenarios/`, `scenarios_heldout/`)
 - `deploy/k8s/` (RBAC), `deploy/helm/kubeops/` (identity modes, impersonation RBAC, NetworkPolicy), `deploy/lab/` (faults, inject, cleanup), `deploy/alertmanager/`, `deploy/langfuse/`
-- `docs/`: `FEATURES.md` (what it does), `GOVERNANCE.md`, `DECISIONS.md`, `RUNNING.md`, `TESTING.md`, `ATTRIBUTION.md`, `eval-results/`
+- `docs/`: `FEATURES.md` (what it does), `GOVERNANCE.md`, `DECISIONS.md`, `RUNNING.md`, `TESTING.md`, `ATTRIBUTION.md`, `ARCHITECTURE-DRAFT.md` (original plan, superseded), `eval-results/`
 
 ## Day 1-2: Real cluster, read-only access
 - [ ] `LLM_API_KEY` in `.env` (never shared)
@@ -103,7 +103,7 @@ Identity (TokenReview first; SPIFFE is optional):
 ## Routine SRE reports
 - [x] `kubeops scan <ns>`: pods, events, quota, nodes, replicas, PDBs, missing requests/limits, expiring certs (new `list_workloads` MCP tool, 33 tools in all)
 - [x] `kubeops changes <ns>`, `kubeops stats` (MTTR median/p90, recurring and never-fixed alerts), `kubeops handoff`; `/ops/*` API routes
-- [x] Unit and integration tests (601 passing); `scan` and `changes` checked once against the real kind `chaos-lab` (found the injected `badimage` and `oom` faults)
+- [x] Unit and integration tests (582 passing); `scan` and `changes` checked once against the real kind `chaos-lab` (found the injected `badimage` and `oom` faults)
 - [ ] `stats` and `handoff` checked against a real incident database; `/ops/*` and CLI not yet run through the deployed API (cluster still runs the old image)
 
 ## Day 16-17: One approved fix and deployment
@@ -137,7 +137,7 @@ Identity (TokenReview first; SPIFFE is optional):
 5. Alertmanager end to end; then tracing if time allows; SPIFFE last (optional).
 
 ## Later (not in v1)
-Docker/compose support (reader and MCP server exist), embedding RAG (only if keyword matching fails), dashboards or approval UI,
+Docker/compose support (removed: Kubernetes only), embedding RAG (only if keyword matching fails), dashboards or approval UI,
 Chaos Mesh, ArgoCD fix-as-PR, publishing (GHCR, PyPI, krew), multi-cluster, per-approver tokens, circuit breaker and spend cap,
 long-term memory beyond episodes, `kubeops ask`, an egress gateway for the agent, comparison with kagent.
 

@@ -4,7 +4,7 @@ An open-source Kubernetes troubleshooting agent. It takes an alert (or an on-dem
 evidence through its own **read-only MCP server** (33 tools), returns a structured root-cause analysis that cites
 that evidence, and can apply **one** approved fix in a disposable lab namespace.
 
-> Status: 601 automated tests pass without a cluster or an LLM key. The diagnosis, approval and executor fix have run by hand on a local
+> Status: 582 automated tests pass without a cluster or an LLM key. The diagnosis, approval and executor fix have run by hand on a local
 > kind cluster, with real-LLM eval numbers below. EKS has not been run, and the per-pod SPIFFE identity is built but not deployed.
 > See `CHECKLIST.md` for exactly what is done and what is left, and `docs/FEATURES.md` for what the project does and how to use it.
 
@@ -59,7 +59,7 @@ Not measured yet: with/without runbooks, a real cluster beyond the hand-run case
 
 | Check | Result |
 |---|---|
-| Tests (unit, integration, eval) | 601 passing |
+| Tests (unit, integration, eval) | 582 passing |
 | Real cluster | kind only: diagnosis, approval and executor fix ran end to end by hand; EKS not run |
 
 ## Governance and design
