@@ -20,7 +20,6 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      security-events: write # upload Trivy SARIF
       packages: write # push to GHCR
       id-token: write # keyless cosign signing
     strategy:
@@ -61,12 +60,12 @@ jobs:
           severity: HIGH,CRITICAL
           ignore-unfixed: true
           exit-code: "0"
-      - name: Upload Trivy results
-        uses: github/codeql-action/upload-sarif@v3
-        continue-on-error: true # not available on PRs from forks
+      # Private repo without Code Security: keep the SARIF as a run artifact, not in the Security tab.
+      - name: Keep Trivy results
+        uses: actions/upload-artifact@v4
         with:
-          sarif_file: trivy-${{ matrix.name }}.sarif
-          category: trivy-${{ matrix.name }}
+          name: trivy-${{ matrix.name }}
+          path: trivy-${{ matrix.name }}.sarif
       - name: Trivy scan (table)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
