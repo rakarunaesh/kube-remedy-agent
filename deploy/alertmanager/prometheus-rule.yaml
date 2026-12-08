@@ -1,4 +1,4 @@
-# Lab alerts scoped to boutique-lab, named and labelled like the eval scenarios (src/evals/scenarios). Needs the Prometheus Operator CRDs and kube-state-metrics.
+# Alerts scoped to boutique-app (the real Online Boutique) and boutique-lab (fault injection), named and labelled like the eval scenarios (src/evals/scenarios). Needs the Prometheus Operator CRDs and kube-state-metrics.
 # `service` / `pod` labels are what the agent's playbooks read.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -12,49 +12,49 @@ spec:
     - name: kubeops-lab
       rules:
         - alert: KubePodCrashLooping
-          expr: increase(kube_pod_container_status_restarts_total{namespace="boutique-lab"}[10m]) > 3
+          expr: increase(kube_pod_container_status_restarts_total{namespace=~"boutique-lab|boutique-app"}[10m]) > 3
           for: 2m
           labels: {severity: warning}
           annotations: {summary: "Pod {{ $labels.pod }} is restarting"}
         - alert: ServiceNoEndpoints
-          expr: label_replace(kube_endpoint_address_available{namespace="boutique-lab"} == 0, "service", "$1", "endpoint", "(.*)")
+          expr: label_replace(kube_endpoint_address_available{namespace=~"boutique-lab|boutique-app"} == 0, "service", "$1", "endpoint", "(.*)")
           for: 2m
           labels: {severity: warning}
           annotations: {summary: "Service {{ $labels.endpoint }} has no ready endpoints"}
     - name: kubeops-lab-scenarios
       rules:
         - alert: KubePodImagePullBackOff       # pod-03: bad image tag / registry auth
-          expr: max by (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace="boutique-lab", reason=~"ErrImagePull|ImagePullBackOff|InvalidImageName"}) == 1
+          expr: max by (namespace, pod, container) (kube_pod_container_status_waiting_reason{namespace=~"boutique-lab|boutique-app", reason=~"ErrImagePull|ImagePullBackOff|InvalidImageName"}) == 1
           for: 2m
           labels: {severity: warning, env: lab}
           annotations: {summary: "Pod {{ $labels.pod }} cannot pull its image ({{ $labels.container }})"}
         - alert: KubePodNotReady               # dep-01 readiness, cfg-01 mount, image pull (pod Pending/not Ready)
-          expr: max by (namespace, pod) (kube_pod_status_ready{namespace="boutique-lab", condition="false"}) == 1
+          expr: max by (namespace, pod) (kube_pod_status_ready{namespace=~"boutique-lab|boutique-app", condition="false"}) == 1
           for: 5m
           labels: {severity: warning, env: lab}
           annotations: {summary: "Pod {{ $labels.pod }} has not been Ready for 5m"}
         - alert: ContainerOOMKilled            # pod-02
-          expr: (max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace="boutique-lab", reason="OOMKilled"}) == 1) and on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace="boutique-lab"}[10m]) > 0)
+          expr: (max by (namespace, pod, container) (kube_pod_container_status_last_terminated_reason{namespace=~"boutique-lab|boutique-app", reason="OOMKilled"}) == 1) and on (namespace, pod, container) (increase(kube_pod_container_status_restarts_total{namespace=~"boutique-lab|boutique-app"}[10m]) > 0)
           for: 0m
           labels: {severity: warning, env: lab}
           annotations: {summary: "Container {{ $labels.container }} in {{ $labels.pod }} was OOMKilled"}
         - alert: PodUnschedulable              # sch-01/02/03
-          expr: max by (namespace, pod) (kube_pod_status_unschedulable{namespace="boutique-lab"}) == 1
+          expr: max by (namespace, pod) (kube_pod_status_unschedulable{namespace=~"boutique-lab|boutique-app"}) == 1
           for: 2m
           labels: {severity: warning, env: lab}
           annotations: {summary: "Pod {{ $labels.pod }} cannot be scheduled"}
         - alert: DeploymentNoAvailableReplicas
-          expr: (kube_deployment_status_replicas_available{namespace="boutique-lab"} == 0) and (kube_deployment_spec_replicas{namespace="boutique-lab"} > 0)
+          expr: (kube_deployment_status_replicas_available{namespace=~"boutique-lab|boutique-app"} == 0) and (kube_deployment_spec_replicas{namespace=~"boutique-lab|boutique-app"} > 0)
           for: 5m
           labels: {severity: warning, env: lab}
           annotations: {summary: "Deployment {{ $labels.deployment }} has no available replicas"}
         - alert: KubePersistentVolumeClaimPending   # sto-01
-          expr: max by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_status_phase{namespace="boutique-lab", phase="Pending"}) == 1
+          expr: max by (namespace, persistentvolumeclaim) (kube_persistentvolumeclaim_status_phase{namespace=~"boutique-lab|boutique-app", phase="Pending"}) == 1
           for: 5m
           labels: {severity: warning, env: lab}
           annotations: {summary: "PVC {{ $labels.persistentvolumeclaim }} is stuck Pending"}
         - alert: KubePodEvicted
-          expr: max by (namespace, pod) (kube_pod_status_reason{namespace="boutique-lab", reason="Evicted"}) == 1
+          expr: max by (namespace, pod) (kube_pod_status_reason{namespace=~"boutique-lab|boutique-app", reason="Evicted"}) == 1
           for: 0m
           labels: {severity: warning, env: lab}
           annotations: {summary: "Pod {{ $labels.pod }} was evicted"}
