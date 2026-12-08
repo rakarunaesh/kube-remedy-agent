@@ -8,6 +8,8 @@ on:
 
 jobs:
   analyze:
+    # Dependabot PRs get a read-only token, so uploading results is refused. CodeQL still runs on main.
+    if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read

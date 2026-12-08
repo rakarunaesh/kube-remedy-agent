@@ -3,8 +3,8 @@ __pycache__/
 *.pyc
 .env
 # core dumps can contain secrets from memory
-core
-core.*
+/core
+/core.*
 .mypy_cache/
 .ruff_cache/
 .pytest_cache/
