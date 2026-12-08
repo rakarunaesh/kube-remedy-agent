@@ -87,7 +87,11 @@ def test_the_agent_spiffe_id_may_patch_and_is_audited_by_that_id(executor):
     url, kubectl, sink = executor
     out = McpExecutor(url, "s3cret", svid(AGENT), 15).patch_service_selector(*ARGS)
     assert out["ok"] is True and len(kubectl.patches) == 1
-    rec = [r for r in sink.records if r["tool"] == "patch_service_selector"][-1]
+    rec = [
+        r
+        for r in sink.records
+        if r["tool"] == "patch_service_selector" and r["event"] == "decision"
+    ][-1]
     assert rec["identity"] == AGENT and rec["decision"] == "allow"
 
 
@@ -96,7 +100,11 @@ def test_a_developer_with_a_valid_svid_is_authenticated_but_denied_the_critical_
     out = McpExecutor(url, "s3cret", svid(DEV), 15).patch_service_selector(*ARGS)
     assert out["error"] == "denied" and "critical" in out["message"]
     assert kubectl.patches == []
-    rec = [r for r in sink.records if r["tool"] == "patch_service_selector"][-1]
+    rec = [
+        r
+        for r in sink.records
+        if r["tool"] == "patch_service_selector" and r["event"] == "decision"
+    ][-1]
     assert rec["identity"] == DEV and rec["decision"] == "deny"
 
 

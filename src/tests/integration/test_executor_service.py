@@ -59,7 +59,11 @@ def test_agent_can_patch_with_a_valid_signed_approval(executor):
         "boutique-lab", "web", {"app": "web"}, {"app": "wbe"}
     )
     assert out["ok"] is True and len(kubectl.patches) == 1
-    rec = [r for r in sink.records if r["tool"] == "patch_service_selector"][-1]
+    rec = [
+        r
+        for r in sink.records
+        if r["tool"] == "patch_service_selector" and r["event"] == "decision"
+    ][-1]
     assert rec["identity"] == "kubeops-agent" and rec["decision"] == "allow"
 
 

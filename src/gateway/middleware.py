@@ -4,6 +4,7 @@ import functools
 import inspect
 import json
 import logging
+import time
 from collections.abc import Callable
 from typing import Any
 
@@ -28,9 +29,10 @@ def guard(fn: Callable[..., str], policy: Policy | None, sink: audit.AuditSink) 
     def wrapped(*args: Any, **kwargs: Any) -> str:
         identity = current_identity.get()
         bound = sig.bind_partial(*args, **kwargs).arguments
+        rid = audit.new_rid()
         if policy is not None:
             d = policy.decide(identity, name)
-            sink.write(audit.record(identity, name, bound, d.allowed, d.reason))
+            sink.write(audit.record(identity, name, bound, d.allowed, d.reason, rid))
             if not d.allowed:
                 if policy.is_critical(name):
                     log.warning(
@@ -38,21 +40,32 @@ def guard(fn: Callable[..., str], policy: Policy | None, sink: audit.AuditSink) 
                     )
                 return error("denied", d.reason)
         else:
-            sink.write(audit.record(identity, name, bound, True, "no policy configured"))
+            sink.write(audit.record(identity, name, bound, True, "no policy configured", rid))
+        outcome = "exception"  # stays this if the tool raises something we do not handle below
+        started = time.perf_counter()
         try:
-            return fn(*args, **kwargs)
+            result = fn(*args, **kwargs)
+            outcome = "ok"
+            return result
         except (NamespaceNotAllowed, ImpersonationRefused) as e:
+            outcome = "forbidden"
             return error("forbidden", str(e))
         except ValueError as e:
+            outcome = "invalid_argument"
             return error("invalid_argument", str(e))
         except KubectlError as e:
             msg = str(e)
             if (
                 "Forbidden" in msg or "forbidden" in msg
             ):  # Kubernetes RBAC said no to the caller's identity
-                kind = "forbidden"
+                outcome = "forbidden"
             else:
-                kind = "not_found" if "NotFound" in msg or "not found" in msg else "kubectl_error"
-            return error(kind, msg)
+                outcome = (
+                    "not_found" if "NotFound" in msg or "not found" in msg else "kubectl_error"
+                )
+            return error(outcome, msg)
+        finally:
+            elapsed_ms = (time.perf_counter() - started) * 1000
+            sink.write(audit.completion(identity, name, rid, elapsed_ms, outcome))
 
     return wrapped

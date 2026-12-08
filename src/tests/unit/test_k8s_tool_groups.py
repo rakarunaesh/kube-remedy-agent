@@ -168,8 +168,14 @@ def test_gateway_allows_denies_and_audits():
     assert wrong["error"] == "denied"
     nobody = json.loads(_call(s, "get_service", {"namespace": "shop", "name": "web"}, None))
     assert nobody["error"] == "denied"
-    assert [r["decision"] for r in sink.records] == ["allow", "deny", "deny", "deny"]
-    assert all("args_hash" in r and "name" not in r for r in sink.records)
+    assert [r["decision"] for r in sink.records if r["event"] == "decision"] == [
+        "allow",
+        "deny",
+        "deny",
+        "deny",
+    ]
+    decisions = [r for r in sink.records if r["event"] == "decision"]
+    assert all("args_hash" in r and "name" not in r for r in decisions)
     assert not any("pvc" in " ".join(c) for c in k.calls)  # denied calls never reached kubectl
 
 
