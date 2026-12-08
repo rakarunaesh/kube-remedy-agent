@@ -53,7 +53,7 @@ jobs:
       # Report-only: exit-code 0 while existing findings are triaged.
       # Set exit-code to "1" to fail the build on fixable HIGH/CRITICAL vulnerabilities.
       - name: Trivy scan (SARIF)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.name }}:ci
           format: sarif
@@ -68,7 +68,7 @@ jobs:
           sarif_file: trivy-${{ matrix.name }}.sarif
           category: trivy-${{ matrix.name }}
       - name: Trivy scan (table)
-        uses: aquasecurity/trivy-action@0.28.0
+        uses: aquasecurity/trivy-action@v0.36.0
         with:
           image-ref: ${{ matrix.name }}:ci
           format: table
