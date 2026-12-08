@@ -12,6 +12,7 @@ jobs:
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     permissions:
+      actions: read          # CodeQL reads the workflow run for its status report
       contents: read
       security-events: write
     steps:
