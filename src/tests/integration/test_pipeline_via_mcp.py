@@ -56,7 +56,11 @@ def test_collector_gets_evidence_through_mcp_with_identity_and_audit(mcp):
     assert [e["source"] for e in ev] == ["service", "endpoints", "pods", "networkpolicies"]
     assert not any(e["error"] for e in ev)
     assert '"selector"' in ev[0]["summary"]
-    calls = [r for r in sink.records if r["tool"] in {"get_service", "list_endpointslices"}]
+    calls = [
+        r
+        for r in sink.records
+        if r["event"] == "decision" and r["tool"] in {"get_service", "list_endpointslices"}
+    ]
     assert {r["identity"] for r in calls} == {"kubeops-agent"}
     assert all(r["decision"] == "allow" for r in calls)
     assert all(c[0] == "get" for c in kubectl.calls)  # only read verbs ever reached kubectl
