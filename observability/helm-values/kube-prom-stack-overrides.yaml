@@ -1,0 +1,54 @@
+# Overrides for kube-prometheus-stack 81.6.3 (only what differs from chart defaults).
+# Install:
+#   helm upgrade --install prometheus prometheus-community/kube-prometheus-stack \
+#     --version 81.6.3 -n monitoring --create-namespace \
+#     -f observability/helm-values/kube-prom-stack-overrides.yaml
+#
+# Secrets must exist in `monitoring` first (never commit their values):
+#   alertmanager-slack-webhook   key: slack-webhook-url
+#   alertmanager-kubeops-apikey  key: api-key   (same value as kubeops API_KEY)
+
+prometheus:
+  prometheusSpec:
+    # Pick up ServiceMonitors/PodMonitors/rules from any namespace, not only release-labelled ones.
+    serviceMonitorSelectorNilUsesHelmValues: false
+    podMonitorSelectorNilUsesHelmValues: false
+    ruleSelectorNilUsesHelmValues: false
+
+alertmanager:
+  alertmanagerSpec:
+    secrets:                       # mounted at /etc/alertmanager/secrets/<name>/
+      - alertmanager-slack-webhook
+      - alertmanager-kubeops-apikey
+  config:
+    global:
+      resolve_timeout: 5m
+    route:
+      receiver: slack-notification
+      group_by: ['namespace']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 12h
+      routes:
+        - receiver: kubeops            # lab alerts also wake the agent
+          matchers: ['namespace="boutique-lab"']
+          group_by: [alertname, namespace]
+          continue: true               # ...and still fall through to Slack
+        - receiver: slack-notification
+          matchers: ['severity="critical"']
+    receivers:
+      - name: slack-notification
+        slack_configs:
+          - api_url_file: /etc/alertmanager/secrets/alertmanager-slack-webhook/slack-webhook-url
+            channel: '#alerts'
+            send_resolved: true
+      - name: kubeops
+        webhook_configs:
+          - url: http://kubeops-agent.kubeops.svc:8000/webhooks/alertmanager
+            send_resolved: true
+            http_config:
+              http_headers:
+                X-API-Key:
+                  files: [/etc/alertmanager/secrets/alertmanager-kubeops-apikey/api-key]
+    templates:
+      - '/etc/alertmanager/config/*.tmpl'
