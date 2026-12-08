@@ -30,6 +30,8 @@ alertmanager:
       group_interval: 5m
       repeat_interval: 12h
       routes:
+        - receiver: "null"             # Watchdog is an always-firing heartbeat; keep it out of Slack
+          matchers: ['alertname="Watchdog"']
         - receiver: kubeops            # lab alerts also wake the agent
           matchers: ['namespace="boutique-lab"']
           group_by: [alertname, namespace]
@@ -37,6 +39,7 @@ alertmanager:
         - receiver: slack-notification
           matchers: ['severity="critical"']
     receivers:
+      - name: "null"
       - name: slack-notification
         slack_configs:
           - api_url_file: /etc/alertmanager/secrets/alertmanager-slack-webhook/slack-webhook-url
