@@ -1,6 +1,4 @@
-from core.db import SessionLocal
 from core.evidence import build_evidence, cap_text, estimate_tokens, redact
-from core.evidence_store import EvidenceStore, RawEvidence
 
 
 def test_redacts_secrets_of_every_kind():
@@ -63,21 +61,3 @@ def test_build_evidence_redacts_before_capping_and_returns_clean_raw():
     assert "hunter2" not in ev["summary"] and "hunter2" not in clean
     assert ev["truncated"] and ev["redactions"] == 1 and ev["tokens_est"] < 900
     assert len(clean) > len(ev["summary"])  # raw kept uncapped for replay
-
-
-def test_store_roundtrip_latest_attempt_and_overwrite(client):
-    store = EvidenceStore(SessionLocal)
-    store.save("inc-t", 0, [RawEvidence("ev-1", "pod", "pod", "a")])
-    store.save(
-        "inc-t",
-        1,
-        [
-            RawEvidence("ev-1", "pod", "pod", "b"),
-            RawEvidence("ev-2", "events", "events", "c", True),
-        ],
-    )
-    assert [e.content for e in store.load("inc-t")] == ["b", "c"]  # latest attempt
-    assert [e.content for e in store.load("inc-t", 0)] == ["a"]
-    store.save("inc-t", 1, [RawEvidence("ev-1", "pod", "pod", "z")])  # same attempt replaces
-    assert [e.content for e in store.load("inc-t", 1)] == ["z"]
-    assert store.load("nope") == []

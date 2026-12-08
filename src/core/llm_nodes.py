@@ -11,7 +11,6 @@ from core.llm import LLM
 from core.llm_schemas import CauseList, Proposal
 from core.prompt_store import load_prompt
 
-
 _EVIDENCE_TAG = re.compile(r"<(\s*/?\s*evidence)", re.IGNORECASE)
 
 
