@@ -30,15 +30,23 @@ def get_db() -> Iterator[Session]:
         yield db
 
 
-def require_api_key(x_api_key: str = Header(default="")) -> None:
+def require_api_key(
+    x_api_key: str = Header(default=""),
+    authorization: str = Header(default=""),
+) -> None:
     configured = settings.api_key
+    # Alertmanager (via the Prometheus Operator) cannot set custom headers, only `Authorization`,
+    # so accept `Authorization: Bearer <key>` as well as `X-API-Key: <key>`.
+    presented = x_api_key
+    if not presented and authorization[:7].lower() == "bearer ":
+        presented = authorization[7:].strip()
     # Fail closed: an empty configured key or an empty header never authenticates (compare_digest("", "")
     # is True, so API_KEY="" plus a request with no header would otherwise be let through).
     # Compare bytes: compare_digest raises TypeError on non-ASCII str, which would be a 500, not a 401.
     if (
         not configured
-        or not x_api_key
-        or not secrets.compare_digest(x_api_key.encode(), configured.encode())
+        or not presented
+        or not secrets.compare_digest(presented.encode(), configured.encode())
     ):
         raise HTTPException(status_code=401, detail="invalid api key")
 
