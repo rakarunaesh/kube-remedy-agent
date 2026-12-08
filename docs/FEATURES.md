@@ -82,7 +82,6 @@ Details, limits and owners: `docs/GOVERNANCE.md`. Design trade-offs: `docs/DECIS
 | Local stub mode | `docs/RUNNING.md` (fake evidence and model, whole flow) | tested |
 | Live mode, local | real cluster evidence and real model, diagnosis only | kind |
 | Helm chart | `deploy/helm/README.md`; agent, MCP and executor with separate RBAC | kind |
-| Docker hosts | read-only Docker MCP server | tested |
 | EKS | same chart; only the SPIRE node attestor differs | **not run** |
 | Tracing | Langfuse (`deploy/langfuse/`), redacted evidence only | wired, unverified |
 

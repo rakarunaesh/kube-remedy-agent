@@ -1,5 +1,9 @@
 # KubeOps Agent: Architecture (FastAPI + Postgres/pgvector)
 
+> **Superseded draft (v0.1).** This is the original plan and it no longer matches the code. Notably: there is no vector search or RAG
+> (runbooks are selected by root-cause category, see `docs/DECISIONS.md` #10), and parts such as the Telegram bot and Grafana dashboards
+> are not built. Docker Compose and host support (`docker-mcp`, `host-mcp`) was dropped: the project is Kubernetes only. For what exists today read `README.md`, `docs/FEATURES.md` and `docs/GOVERNANCE.md`.
+
 Draft v0.1 · Open-source, Helm-packaged, backend-only AI incident assistant for Kubernetes and Docker Compose
 
 ## 1. Overview
