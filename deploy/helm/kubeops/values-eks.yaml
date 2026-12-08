@@ -1,0 +1,31 @@
+# EKS demo: Online Boutique runs in boutique-app, Postgres runs in the kubeops namespace.
+# Use with: helm upgrade --install kubeops deploy/helm/kubeops -n kubeops -f deploy/helm/kubeops/values-eks.yaml
+# Pin image.*.tag to a commit SHA for anything beyond a first test.
+
+image:
+  agent:
+    repository: ghcr.io/rakarunaesh/kube-remedy-agent/kubeops-agent
+    tag: latest
+  mcp:
+    repository: ghcr.io/rakarunaesh/kube-remedy-agent/kubeops-mcp
+    tag: latest
+  pullPolicy: Always
+
+lab:
+  # The agent investigates these, and the executor may patch a Service selector in them.
+  namespaces:
+    - boutique-app
+  # Read-only: diagnose platform components (CoreDNS, kube-proxy, CNI, EBS CSI), never change them.
+  readOnlyNamespaces:
+    - kube-system
+
+# Postgres (deploy/k8s/postgres.yaml) is in the release namespace and not part of the chart.
+agent:
+  egress:
+    extra:
+      - to:
+          - podSelector:
+              matchLabels:
+                app: postgres
+        ports:
+          - {protocol: TCP, port: 5432}

@@ -30,6 +30,9 @@ lab:
   # Namespaces the MCP server may read and the executor may patch Services in.
   namespaces:
     - boutique-lab
+  # Namespaces the MCP server may READ only (no executor Role, so nothing can be patched there).
+  # Use for platform namespaces you want diagnosed but never changed, e.g. [kube-system].
+  readOnlyNamespaces: [kube-system]
 
 # Secret holding agent credentials. The chart never creates it.
 # Keys: LLM_API_KEY, DATABASE_URL, API_KEY (approver key); MCP_K8S_TOKEN is optional
