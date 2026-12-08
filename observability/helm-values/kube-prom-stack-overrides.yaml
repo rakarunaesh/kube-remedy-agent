@@ -41,7 +41,7 @@ alertmanager:
         - receiver: "null"             # Watchdog = always-firing heartbeat; Overcommit = expected on a small cluster. Still visible in Prometheus.
           matchers: ['alertname=~"Watchdog|InfoInhibitor|KubeCPUOvercommit|KubeMemoryOvercommit"']
         - receiver: kubeops            # lab alerts also wake the agent
-          matchers: ['namespace="boutique-lab"']
+          matchers: ['namespace=~"boutique-lab|boutique-app"']
           group_by: [alertname, namespace]
           continue: true               # ...and still fall through to Slack
         - receiver: slack-notification
