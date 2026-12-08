@@ -47,8 +47,10 @@ alertmanager:
           - url: http://kubeops-agent.kubeops.svc:8000/webhooks/alertmanager
             send_resolved: true
             http_config:
-              http_headers:
-                X-API-Key:
-                  files: [/etc/alertmanager/secrets/alertmanager-kubeops-apikey/api-key]
+              # Operator rejects `http_headers`; send the key as `Authorization: Bearer <key>`
+              # (the agent accepts this as well as X-API-Key).
+              authorization:
+                type: Bearer
+                credentials_file: /etc/alertmanager/secrets/alertmanager-kubeops-apikey/api-key
     templates:
       - '/etc/alertmanager/config/*.tmpl'
