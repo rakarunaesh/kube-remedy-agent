@@ -15,6 +15,14 @@ prometheus:
     podMonitorSelectorNilUsesHelmValues: false
     ruleSelectorNilUsesHelmValues: false
 
+# EKS manages the control plane and doesn't expose these, so their *Down alerts are always false.
+kubeControllerManager:
+  enabled: false
+kubeScheduler:
+  enabled: false
+kubeEtcd:
+  enabled: false
+
 alertmanager:
   alertmanagerSpec:
     secrets:                       # mounted at /etc/alertmanager/secrets/<name>/
@@ -30,10 +38,10 @@ alertmanager:
       group_interval: 5m
       repeat_interval: 12h
       routes:
-        - receiver: "null"             # Watchdog is an always-firing heartbeat; keep it out of Slack
-          matchers: ['alertname="Watchdog"']
+        - receiver: "null"             # Watchdog = always-firing heartbeat; Overcommit = expected on a small cluster. Still visible in Prometheus.
+          matchers: ['alertname=~"Watchdog|InfoInhibitor|KubeCPUOvercommit|KubeMemoryOvercommit"']
         - receiver: kubeops            # lab alerts also wake the agent
-          matchers: ['namespace="boutique-lab"']
+          matchers: ['namespace=~"boutique-lab|boutique-app"']
           group_by: [alertname, namespace]
           continue: true               # ...and still fall through to Slack
         - receiver: slack-notification

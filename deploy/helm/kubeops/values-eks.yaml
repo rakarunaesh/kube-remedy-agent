@@ -15,6 +15,7 @@ lab:
   # The agent investigates these, and the executor may patch a Service selector in them.
   namespaces:
     - boutique-app
+    - boutique-lab   # fault-injection namespace (deploy/k8s/lab-namespace.yaml), kept apart from the real app
   # Read-only: diagnose platform components (CoreDNS, kube-proxy, CNI, EBS CSI), never change them.
   readOnlyNamespaces:
     - kube-system
