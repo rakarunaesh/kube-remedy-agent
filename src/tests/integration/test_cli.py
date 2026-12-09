@@ -29,6 +29,9 @@ def test_investigate_shows_causes_and_a_fix_to_run_by_hand(api, capsys):
     assert "rca_only" in out and "ROOT CAUSE" in out
     assert "RECOMMENDED FIX - not applied; you run it" in out
     assert "kubectl set resources deployment/cart-abc -n boutique-app" in out
+    assert (
+        "> collecting evidence (read-only tools)" in out and "> ranking root causes" in out
+    )  # live steps
     assert run(api, "show", "inc-0001", "--audit") == 0
     assert "report_rca_only" in capsys.readouterr().out
 
@@ -92,3 +95,17 @@ def test_pasted_logs_are_sent_with_the_investigation_request(api, tmp_path):
 def test_a_missing_logs_file_is_refused_before_anything_starts(api, capsys):
     assert run(api, "investigate", "boutique-app/cart-abc", "--logs", "/no/such/file") == 1
     assert "cannot read logs" in capsys.readouterr().err
+
+
+def test_a_kubectl_style_target_gets_a_hint_not_a_wasted_run(api, capsys):
+    assert run(api, "investigate", "deployment.apps/redis-cart") == 1
+    err = capsys.readouterr().err
+    assert "resource kind, not a namespace" in err and "boutique-app/redis-cart" in err
+    assert run(api, "investigate", "pod/web-1") == 1
+
+
+def test_a_deployment_with_no_pods_can_be_investigated(api, capsys):
+    assert run(api, "investigate", "boutique-app/redis-cart", "--deployment", "--timeout", "5") == 0
+    assert "redis-cart" in capsys.readouterr().out
+    code, inc = api("GET", "/incidents/inc-0001")
+    assert code == 200 and inc["status"] == "rca_only"

@@ -32,6 +32,7 @@ class InvestigateIn(BaseModel):
     namespace: str = Field(pattern=_K8S_NAME)
     pod: str | None = Field(default=None, pattern=_K8S_NAME)
     service: str | None = Field(default=None, pattern=_K8S_NAME)
+    deployment: str | None = Field(default=None, pattern=_K8S_NAME)
     alertname: str = Field(default="ManualInvestigation", pattern=r"^[A-Za-z0-9_]{1,64}$")
     logs: str | None = Field(
         default=None, max_length=65_536
@@ -39,6 +40,6 @@ class InvestigateIn(BaseModel):
 
     @model_validator(mode="after")
     def _needs_a_target(self) -> "InvestigateIn":
-        if not (self.pod or self.service):
-            raise ValueError("give a pod or a service")
+        if not (self.pod or self.service or self.deployment):
+            raise ValueError("give a pod, a service or a deployment")
         return self

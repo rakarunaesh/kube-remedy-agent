@@ -66,3 +66,42 @@ def test_the_report_header_shows_severity_confidence_and_impact_decided_by_code(
     assert "Severity  HIGH   Confidence 90%" in text and "Signature K8S_OOM_001" in text
     assert "IMPACT" in text and "killed and restarted" in text
     assert summary({})["severity"] == "UNKNOWN"
+
+
+def test_when_every_tool_failed_the_report_says_so_and_is_not_called_diagnosed():
+    rep = {
+        **REP,
+        "rca": {"status": "inconclusive", "evidence_ids": []},
+        "evidence": [
+            {
+                "id": "ev-1",
+                "source": "pod",
+                "kind": "pod",
+                "error": True,
+                "summary": "forbidden: namespace 'deployment.apps' is not allowed",
+            },
+            {
+                "id": "ev-2",
+                "source": "log_signals",
+                "kind": "signals",
+                "error": False,
+                "summary": "no signature",
+            },
+        ],
+    }
+    text = render_report(
+        inc(
+            "rca_only",
+            [
+                {
+                    "actor": "agent",
+                    "event": "report_rca_only",
+                    "detail": {},
+                    "ts": "2026-01-01T10:00:00",
+                }
+            ],
+        ),
+        rep,
+    )
+    assert "COULD NOT READ THE CLUSTER" in text and "forbidden: namespace 'deployment.apps'" in text
+    assert "INCONCLUSIVE" in text and "DIAGNOSED" not in text

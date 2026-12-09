@@ -134,9 +134,12 @@ OUTCOMES = {
     "failed": "FAILED: the run crashed; check the agent log",
     "running": "RUNNING",
 }
+INCONCLUSIVE = (
+    "INCONCLUSIVE: no root cause could be named; nothing was changed (see the gaps above)"
+)
 
 
-def render_actions(inc: dict[str, Any]) -> list[str]:
+def render_actions(inc: dict[str, Any], inconclusive: bool = False) -> list[str]:
     events = [e for e in inc.get("audit") or [] if e["event"] in _ACTION_EVENTS]
     if not events:
         return []
@@ -144,7 +147,12 @@ def render_actions(inc: dict[str, Any]) -> list[str]:
     for e in events:
         who = str(e["actor"])
         out.append(f"  {str(e.get('ts', ''))[11:19]}  {who:<22} {_describe(e)}")
-    out.append(f"\n  Outcome: {OUTCOMES.get(inc['status'], inc['status'])}")
+    outcome = (
+        INCONCLUSIVE
+        if inconclusive and inc["status"] == "rca_only"
+        else OUTCOMES.get(inc["status"], inc["status"])
+    )
+    out.append(f"\n  Outcome: {outcome}")
     return out
 
 
@@ -176,6 +184,22 @@ def render_report(inc: dict[str, Any], rep: dict[str, Any]) -> str:
     if sm.get("impact"):
         out.append(_section("IMPACT"))
         out += _wrap(sm["impact"], "  ")
+    ev_all = [
+        e
+        for e in rep.get("evidence") or []
+        if e.get("source") not in ("log_signals", "pasted_log_signals")
+    ]
+    if ev_all and all(e.get("error") for e in ev_all):
+        first = str(ev_all[0].get("summary", "")).replace("\n", " ")[:160]
+        out.append(_section("COULD NOT READ THE CLUSTER"))
+        out += _wrap(
+            f"Every read-only tool failed, so there is no finding about the workload. First error: {first}",
+            "  ",
+        )
+        out += _wrap(
+            "Check the target (use <namespace>/<name>, e.g. boutique-app/redis-cart), the namespace allow-list and the agent's access.",
+            "  ",
+        )
     out.append(_section("ROOT CAUSE"))
     if not causes:
         out.append("  none (no ranked causes)")
@@ -219,7 +243,7 @@ def render_report(inc: dict[str, Any], rep: dict[str, Any]) -> str:
     if rep.get("escalation_reason"):
         out += _wrap(f"Escalation: {rep['escalation_reason']}")
 
-    actions = render_actions(inc)
+    actions = render_actions(inc, rca.get("status") == "inconclusive")
     if actions:
         out += actions
     return "\n".join(out)
@@ -285,7 +309,21 @@ def cmd_investigate(
     if not name:
         print("target must look like <namespace>/<name>", file=sys.stderr)
         return 1
-    alertname = args.alertname or ("ServiceNoEndpoints" if args.service else "ManualInvestigation")
+    if ns.lower().split(".")[0] in KIND_WORDS:
+        print(
+            f"'{ns}' is a resource kind, not a namespace. Use <namespace>/<name>, "
+            f"for example: kubeops investigate boutique-app/{name}"
+            + (" --deployment" if "deploy" in ns.lower() else ""),
+            file=sys.stderr,
+        )
+        return 1
+    alertname = args.alertname or (
+        "ServiceNoEndpoints"
+        if args.service
+        else "KubeDeploymentReplicasMismatch"
+        if args.deployment
+        else "ManualInvestigation"
+    )
     body: dict[str, Any] = {"namespace": ns, "alertname": alertname}
     if args.logs:
         try:
@@ -297,14 +335,16 @@ def cmd_investigate(
         except OSError as e:
             print(f"cannot read logs: {e}", file=sys.stderr)
             return 1
-    body["service" if args.service else "pod"] = name
+    body["service" if args.service else "deployment" if args.deployment else "pod"] = name
     code, res = api("POST", "/incidents/investigate", body)
     if code != 202:
         return _fail(code, res)
     iid = res["incident"]
     print(f"{iid} {res['action']}; waiting for the investigation (Ctrl-C to stop waiting)...")
     deadline = time.monotonic() + args.timeout
+    seen = 0
     while True:
+        seen = _show_progress(api, iid, seen)
         code, inc = api("GET", f"/incidents/{iid}")
         if code != 200:
             return _fail(code, inc)
@@ -313,12 +353,58 @@ def cmd_investigate(
         if time.monotonic() > deadline:
             print(f"still {inc['status']}; check later with: kubeops show {iid}")
             return 3
-        sleep(2)
+        sleep(1)
+    _show_progress(api, iid, seen)
     code, rep = api("GET", f"/incidents/{iid}/report")
     if code != 200:
         return _fail(code, rep)
     print(render_report(inc, rep))
     return 0
+
+
+KIND_WORDS = {
+    "deployment",
+    "deploy",
+    "pod",
+    "pods",
+    "po",
+    "service",
+    "svc",
+    "statefulset",
+    "sts",
+    "daemonset",
+    "ds",
+    "job",
+    "cronjob",
+    "node",
+    "namespace",
+    "ns",
+}
+STEP_LABEL = {
+    "triage": "choosing the playbook",
+    "collect": "collecting evidence (read-only tools)",
+    "reason": "ranking root causes",
+    "diagnose": "checking whether more evidence is needed",
+    "retrieve": "looking up runbooks and past incidents",
+    "propose": "writing the recommended fix",
+    "ground_check": "checking the fix against the evidence",
+    "verify_claims": "checking every fact against the evidence",
+}
+
+
+def _show_progress(api: Transport, iid: str, seen: int) -> int:
+    """Print the steps and read-tool calls that happened since the last poll. Best effort."""
+    code, res = api("GET", f"/incidents/{iid}/progress?after={seen}")
+    if code != 200 or not isinstance(res, dict):
+        return seen
+    for e in res.get("events", []):
+        seen = max(seen, e["n"] + 1)
+        if e["kind"] == "tool":
+            mark = "ok  " if e["ok"] else "FAIL"
+            print(f"    tool {e['tool']:<22} {mark} {e['seconds']:>5}s  {e.get('target', '')}")
+        elif e["kind"] == "step" and e["phase"] == "start":
+            print(f"  > {STEP_LABEL.get(e['step'], e['step'])}")
+    return seen
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -351,6 +437,11 @@ def build_parser() -> argparse.ArgumentParser:
         "--service",
         action="store_true",
         help="the target is a Service, not a pod (alertname defaults to ServiceNoEndpoints)",
+    )
+    s.add_argument(
+        "--deployment",
+        action="store_true",
+        help="the target is a Deployment (use when it has no pods, e.g. scaled to 0)",
     )
     s.add_argument(
         "--alertname", default=None, help="picks the playbook (default: ManualInvestigation)"

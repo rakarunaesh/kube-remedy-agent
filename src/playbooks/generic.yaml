@@ -2,5 +2,5 @@ name: generic
 description: Fallback when no playbook matches the alert
 match:
   alertnames: []
-collect: [owner, pod, describe, events, previous_logs, log_signals]
+collect: [owner, pod, describe, events, previous_logs, log_signals, top]
 runbook: null
