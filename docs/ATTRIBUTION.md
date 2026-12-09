@@ -1,19 +1,18 @@
 # Attribution
 
-## sre-skills (CC BY 4.0)
+## sre-skills (idea only)
 
-Two files are adapted from [prakhar-mathur4/sre-skills](https://github.com/prakhar-mathur4/sre-skills),
-Copyright (c) 2026 prakhar-mathur4, licensed under
-[Creative Commons Attribution 4.0 International](https://creativecommons.org/licenses/by/4.0/):
+The idea of the "misleading signal" eval scenario (`src/evals/scenarios/misleading_signal.yaml`) was
+inspired by the `quota-cut-below-real-usage` case in [prakhar-mathur4/sre-skills](https://github.com/prakhar-mathur4/sre-skills)
+(CC BY 4.0); the scenario itself is written from scratch for Kubernetes. The postmortem template and checklist that were once adapted
+from that repository were removed together with the postmortem step.
 
-| Our file | Original | Changes |
-| --- | --- | --- |
-| `src/core/prompts/postmortem_template.md` | `assets/postmortem-template.md` | Added attribution notice only |
-| `src/evals/postmortem_review_checklist.md` | `assets/postmortem-review-checklist.md` | Added attribution notice only |
+## Google ADK reference project (`ai-agents-zero-to-hero`, no licence file found)
 
-The original author does not endorse this project. The upstream material is itself based on
-Google's *Site Reliability Engineering* (2016) and *The Site Reliability Workbook* (2018); see the
-upstream NOTICE file.
+`src/core/forensics/` adapts the failure-signature catalog (regular expressions and the rule ids such as `K8S_OOM_001`) and the CRI/timestamp
+line handling from that project's `app/k8s_forensics/` package. Our versions map every signature to our own categories and only produce
+evidence; its remediation text, severity model and report builder were not used. The local copy is git-ignored and not redistributed.
+**Before publishing this repository, confirm the licence of that source or replace the signatures with ones written from scratch.**
 
 The idea of the "misleading signal" eval scenario (`src/evals/scenarios/misleading_signal.yaml`) was
 inspired by the `quota-cut-below-real-usage` case in the same repository; the scenario itself is

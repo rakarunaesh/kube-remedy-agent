@@ -12,6 +12,7 @@ from typing import Any
 from adapters.k8s import K8sReader
 from core.evidence import DEFAULT_CAPS, build_evidence
 from core.evidence_store import EvidenceStore, RawEvidence
+from core.forensics import analyze_logs, format_findings
 from core.triage import GENERIC, Playbook
 
 
@@ -24,6 +25,25 @@ class Target:
     pvc: str = ""
     hpa: str = ""
     job: str = ""
+    node: str = ""
+    statefulset: str = ""
+    daemonset: str = ""
+    cronjob: str = ""
+    ingress: str = ""
+
+
+def _log_signals(k: K8sReader, t: Target) -> str:
+    """Signature scan of the crashed container's logs (previous first, then current)."""
+    text = ""
+    for previous in (True, False):
+        try:
+            text = k.pod_logs(t.namespace, t.pod, previous=previous)
+        except Exception:  # noqa: BLE001  no previous container is normal
+            text = ""
+        if text.strip():
+            break
+    scanned, findings = analyze_logs(text)
+    return format_findings(scanned, findings)
 
 
 # collector name -> (evidence kind, function(k8s, target) -> text)
@@ -33,6 +53,7 @@ COLLECTORS: dict[str, tuple[str, Callable[[K8sReader, Target], str]]] = {
     "describe": ("describe", lambda k, t: k.describe_pod(t.namespace, t.pod)),
     "events": ("events", lambda k, t: k.pod_events(t.namespace, t.pod)),
     "previous_logs": ("logs", lambda k, t: k.pod_logs(t.namespace, t.pod, previous=True)),
+    "log_signals": ("signals", lambda k, t: _log_signals(k, t)),
     "top": ("top", lambda k, t: k.top_pod(t.namespace, t.pod)),
     "deployment": ("describe", lambda k, t: k.get_deployment(t.namespace, t.deployment)),
     "replicasets": ("describe", lambda k, t: k.list_replicasets(t.namespace, t.deployment)),
@@ -46,6 +67,15 @@ COLLECTORS: dict[str, tuple[str, Callable[[K8sReader, Target], str]]] = {
     "job": ("describe", lambda k, t: k.get_job(t.namespace, t.job)),
     "pdbs": ("text", lambda k, t: k.list_pdbs(t.namespace)),
     "quota": ("describe", lambda k, t: k.get_resourcequota(t.namespace)),
+    "statefulset": ("describe", lambda k, t: k.get_statefulset(t.namespace, t.statefulset)),
+    "daemonset": ("describe", lambda k, t: k.get_daemonset(t.namespace, t.daemonset)),
+    "cronjob": ("describe", lambda k, t: k.get_cronjob(t.namespace, t.cronjob)),
+    "ingress": ("describe", lambda k, t: k.get_ingress(t.namespace, t.ingress)),
+    "workloads": ("text", lambda k, t: k.list_workloads(t.namespace)),
+    "node": ("describe", lambda k, t: k.get_node_conditions(t.node)),
+    "nodes": ("text", lambda k, t: k.list_nodes()),
+    "volumeattachments": ("text", lambda k, t: k.list_volumeattachments(t.node)),
+    "webhooks": ("text", lambda k, t: k.list_webhook_configurations()),
 }
 # collector -> the alert-derived target field it needs (besides namespace)
 REQUIRES = {
@@ -54,6 +84,7 @@ REQUIRES = {
     "describe": "pod",
     "events": "pod",
     "previous_logs": "pod",
+    "log_signals": "pod",
     "top": "pod",
     "deployment": "deployment",
     "replicasets": "deployment",
@@ -67,7 +98,17 @@ REQUIRES = {
     "job": "job",
     "pdbs": "namespace",
     "quota": "namespace",
+    "statefulset": "statefulset",
+    "daemonset": "daemonset",
+    "cronjob": "cronjob",
+    "ingress": "ingress",
+    "workloads": "namespace",
+    "node": "node",
+    "nodes": "cluster",
+    "volumeattachments": "cluster",
+    "webhooks": "cluster",
 }
+CLUSTER_SCOPED = {"node", "nodes", "volumeattachments", "webhooks"}  # no namespace needed
 
 
 def target_from_state(state: dict[str, Any]) -> Target:
@@ -80,14 +121,21 @@ def target_from_state(state: dict[str, Any]) -> Target:
         pvc=labels.get("persistentvolumeclaim") or labels.get("pvc", ""),
         hpa=labels.get("horizontalpodautoscaler") or labels.get("hpa", ""),
         job=labels.get("job_name") or labels.get("job", ""),
+        node=labels.get("node", ""),
+        statefulset=labels.get("statefulset", ""),
+        daemonset=labels.get("daemonset", ""),
+        cronjob=labels.get("cronjob", ""),
+        ingress=labels.get("ingress", ""),
     )
 
 
 def run_source(k8s: K8sReader, target: Target, name: str) -> tuple[str, str, str, bool]:
     kind, fn = COLLECTORS[name]
-    missing = REQUIRES[name]
-    if not target.namespace or not getattr(target, missing):
-        return name, kind, f"alert has no {missing}/namespace label; cannot run {name}", True
+    needs = REQUIRES[name]
+    lacks_namespace = name not in CLUSTER_SCOPED and not target.namespace
+    lacks_field = needs != "cluster" and not getattr(target, needs)
+    if lacks_namespace or lacks_field:
+        return name, kind, f"alert has no {needs}/namespace label; cannot run {name}", True
     try:
         return name, kind, fn(k8s, target), False
     except Exception as e:  # noqa: BLE001  a broken source must not kill the incident
@@ -118,6 +166,15 @@ def make_collect(
         pb = playbooks.get(state.get("playbook") or GENERIC) or playbooks[GENERIC]
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
             results = list(pool.map(lambda n: run_source(k8s, target, n), pb.collect))
+        pasted = state.get("alert", {}).get("pasted_logs")
+        if (
+            isinstance(pasted, str) and pasted.strip()
+        ):  # logs a person pasted: usable with no cluster
+            scanned, findings = analyze_logs(pasted)
+            results += [
+                ("pasted_logs", "logs", pasted, False),
+                ("pasted_log_signals", "signals", format_findings(scanned, findings), False),
+            ]
         evidence, raw = _to_evidence(results, 1, caps)  # playbook order -> stable ids
         if store is not None and state.get("incident_id"):
             store.save(state["incident_id"], state.get("attempts", 0), raw)

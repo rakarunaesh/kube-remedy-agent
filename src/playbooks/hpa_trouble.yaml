@@ -3,4 +3,4 @@ description: HorizontalPodAutoscaler cannot read metrics or is stuck at its limi
 match:
   alertnames: [KubeHpaMaxedOut, KubeHpaReplicasMismatch]
 collect: [hpa, namespace_events]
-runbook: null
+runbook: hpa_misconfigured.md

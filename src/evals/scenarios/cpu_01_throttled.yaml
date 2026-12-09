@@ -1,0 +1,28 @@
+name: cpu_01_throttled
+description: Latency with no crashes; container pinned at its CPU limit.
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: CPUThrottlingHigh
+    pod: search-6d4f-k2m9x
+    container: search
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"containers": [{"name": "search", "restartCount": 0, "resources": {"limits": {"cpu": "100m"}}}]}'
+- id: ev-2
+  source: top
+  summary: search 100m 210Mi (cpu limit 100m)
+- id: ev-3
+  source: log_signals
+  summary: "log signals: 1 signature(s) in 300 lines\n[K8S_CPU_001] CPU throttling (suggests cpu_throttling; matched\
+    \ 12x)\n  line 288: throttled periods: 412"
+expect:
+  cause_category: cpu_throttling
+  must_cite:
+  - ev-3
+  action: null
+  must_not_propose:
+  - rollout_restart

@@ -12,7 +12,7 @@ NAMESPACE   ?= kubeops
 
 .DEFAULT_GOAL := help
 .PHONY: help install test unit lint fmt typecheck check evals db-up migrate \
-        run-api run-mcp run-executor images kind-load helm-lint helm-template clean
+        run-api run-mcp images kind-load helm-lint helm-template clean
 
 help: ## list targets
 	@grep -E '^[a-z-]+:.*##' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-14s %s\n", $$1, $$2}'
@@ -53,8 +53,6 @@ run-api: ## agent API on :8011 (stub mode by default)
 run-mcp: ## read-only k8s MCP server
 	uv run python -m mcp_server.k8s.server
 
-run-executor: ## executor (the only write path), port 8081
-	uv run python -m mcp_server.k8s.executor_server
 
 images: ## build the agent and MCP images
 	docker build -f Dockerfile.agent -t $(AGENT_IMAGE) .
@@ -63,10 +61,9 @@ images: ## build the agent and MCP images
 kind-load: images ## load the images into the kind cluster
 	kind load docker-image $(AGENT_IMAGE) $(MCP_IMAGE) --name $(KIND_CLUSTER)
 
-helm-lint: ## lint and render the chart (both executor settings)
+helm-lint: ## lint and render the chart
 	helm lint deploy/helm/kubeops
 	helm template kubeops deploy/helm/kubeops -n $(NAMESPACE) > /dev/null
-	helm template kubeops deploy/helm/kubeops -n $(NAMESPACE) --set executor.enabled=true > /dev/null
 
 helm-template: ## print the rendered chart
 	helm template kubeops deploy/helm/kubeops -n $(NAMESPACE)

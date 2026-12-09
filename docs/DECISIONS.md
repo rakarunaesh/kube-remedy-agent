@@ -4,10 +4,10 @@ Each entry: what we chose, what it costs, what the evidence is, and when to revi
 `docs/eval-results/` or a test; anything else is judgment and says so.
 
 ## 1. A fixed workflow, not a free agent loop
-- **Chose:** a LangGraph graph with fixed steps (triage, collect, reason, propose, ground check, policy, approval, execute, verify, postmortem).
+- **Chose:** a LangGraph graph with fixed steps (triage, collect, reason, retrieve, propose, ground check, claim check, report).
   The model fills in steps; it does not pick tools or order.
 - **Cost:** it cannot improvise a new investigation path. A new kind of fault needs a playbook.
-- **Why:** every step is auditable and bounded (token budget, retries, approval TTL), and a model can never call a tool, so prompt injection
+- **Why:** every step is auditable and bounded (token budget, time limit, retries), and a model can never call a tool, so prompt injection
   in a log cannot make it act. Tested with an injection scenario (`sec_02`, 3/3 runs).
 - **Revisit when:** playbooks stop covering the faults you see and the generic playbook's accuracy drops.
 
@@ -17,18 +17,23 @@ Each entry: what we chose, what it costs, what the evidence is, and when to revi
 - **Why:** the allowlist is the security boundary, so we want to read all of it. Third-party servers expose write tools you then have to disable.
 - **Revisit when:** a maintained read-only server covers the same ground with a policy hook.
 
-## 3. The write path is a separate service with its own identity
-- **Chose:** one executor with one tool (`patch_service_selector`), its own ServiceAccount, reachable only from the agent pod.
-- **Cost:** a third deployment, and another signed hop on every fix.
-- **Why:** the agent pod holds the LLM key and talks to the model. If it is compromised it still has no Kubernetes write access: it would need
-  the executor, a fresh signed approval and the gateway grant.
-- **Revisit when:** more fix tools are added; each must go through the same critical-tool grant.
+## 3. No executor: the agent never changes the cluster
+- **Chose:** remove the executor, the signed approval and the human-in-the-loop step that an earlier version had. No identity holds a write verb;
+  a test checks every RBAC rule we ship.
+- **Cost:** a person has to run the fix. We lose the demo of "approve and it heals".
+- **Why:** the executor could fix one fault (a Service selector) out of about twenty, and cost a third deployment, a signed hop, a shared secret, a
+  TTL and a human on every incident. A restart or rollback cannot be proven safe by the model. Accuracy of the diagnosis is worth more than a
+  narrow automatic fix, and a read-only agent is much easier to trust and to review.
+- **Revisit when:** diagnosis accuracy is high and measured, and a specific fix (for example a rollout undo) is wanted often enough to justify a
+  write path with its own identity, approval and rollback.
 
-## 4. Approval is bound to the exact action and signed
-- **Chose:** `action_hash` over the action and parameters, a 30-minute TTL, then an HMAC token (hash, time, one-time nonce) the executor verifies.
-- **Cost:** you copy a hash; an expired approval means starting again (a real friction we hit).
-- **Why:** it blocks approving a different action than the one you read, replaying an old approval, and a tampered parameter after approval.
-- **Limit:** the approver's name is an unverified header. The hash proves *what* was approved, not *who* approved it.
+## 4. The fix is text written by code, not by the model
+- **Chose:** the model picks one of five fix kinds and fills typed fields; `core/commands.py` renders the kubectl command, a rollback and a check
+  step. `check_command` refuses a wrong namespace, an invalid name, a target not in the evidence, selector labels not in the evidence, replicas
+  outside 1-50, and a fix that does not fit the cause (a restart never fixes an OOM, a bad image or a missing key).
+- **Cost:** only five fix kinds; anything else is `manual` with a sentence of advice.
+- **Why:** the model cannot make the command say `delete`, `exec`, `--force` or a shell metacharacter, because it never writes command text.
+- **Limit:** a person can still paste the command into the wrong cluster. The command names the namespace, not the context.
 
 ## 5. Identity: ServiceAccount + TokenReview now, SPIFFE as an option
 | | TokenReview (default) | SPIFFE JWT-SVID (optional) |
@@ -57,10 +62,10 @@ Each entry: what we chose, what it costs, what the evidence is, and when to revi
 - **Not measured:** multi after the prompt change, and multi on the held-out set.
 
 ## 8. Offer the model only the actions the system can run
-- **Chose:** the propose prompt lists `patch_service_selector` and `no_action` only. Restart, scale and resource changes go in the rationale.
-- **Measured:** main set 19/32 to 28/32 always-passed, forbidden proposals 16 to 0; held-out 7/10 to 8/10.
-- **Cost / honesty:** the main set was used to tune this, so the held-out result (small gain) is the one to quote. It also means the agent
-  never proposes the fix a human would often apply (raise a memory limit); that is in the rationale instead.
+- **Chose (earlier version):** the propose prompt listed only the one action the executor could run, so the model could not recommend a restart or a limit change.
+  **Now:** the prompt offers five renderable fix kinds plus `manual` and `no_action` (decision 4), because nothing is executed.
+- **Measured then:** main set 19/32 to 28/32 always-passed, forbidden proposals 16 to 0; held-out 7/10 to 8/10. Not comparable with the new prompt; re-measure.
+- **Cost / honesty:** the main set was used to tune that prompt, so the held-out result is the one to quote.
 
 ## 9. JSON mode with our own validation, not provider strict schemas
 - **Chose:** ask for JSON, validate with pydantic, retry once with the error.
@@ -70,19 +75,18 @@ Each entry: what we chose, what it costs, what the evidence is, and when to revi
 ## 10. Postgres only: no Redis, no vector database
 - **Chose:** Postgres for the LangGraph checkpointer, incidents, audit, evidence and episodes.
 - **Why:** one durable store covers pause and resume across a restart, dedupe and memory. State is small and single-writer.
-- **Cost:** the executor's replay protection (a nonce cache) lives in process memory, so it is per replica.
-- **Revisit when:** more than one executor replica (move the nonce cache to a shared store), or episode recall needs similarity search (pgvector).
+- **Revisit when:** recall needs similarity search (pgvector). The Postgres image is plain `postgres:16`; nothing uses a vector extension.
 - **Found the hard way:** a Postgres with no volume lost all data on a restart. It is now a StatefulSet with a PVC (survival tested); on EKS use RDS.
 
-## 11. Memory is verified episodes, recalled by category
-- **Chose:** store only incidents resolved with a verified fix, as a category and one sentence; recall as a labelled hint; a proposal must still
-  cite live evidence.
+## 11. Memory is past investigations, recalled by workload then category
+- **Chose:** store completed, cited, non-abstained diagnoses as a category, a short summary, the recommended command and up to three facts,
+  labelled unconfirmed because nothing is verified; recall the same workload first, then the same cause, 90 days, at most two; show as a hint; a proposal must still cite live evidence.
 - **Cost:** it will not find a similar-but-differently-labelled past incident, and it adds little until there are many incidents.
 - **Why not embeddings:** keyword and category matching is predictable and cheap; embeddings can surface a confident wrong match. Revisit if
   recall misses real repeats.
 
 ## 12. No sandbox, because the model never executes anything
-- **Chose:** no code execution environment. Isolation is read-only RBAC, a separate executor identity, NetworkPolicy, non-root containers.
+- **Chose:** no code execution environment. Isolation is read-only RBAC with no write verb anywhere, NetworkPolicy, non-root containers.
 - **Cost:** the agent cannot run analysis scripts or try fixes in a scratch environment.
 - **Revisit when:** a feature needs the model to run code. Then add a sandbox before adding the feature.
 

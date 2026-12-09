@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       postgres:
-        image: pgvector/pgvector:pg16
+        image: postgres:16
         env:
           POSTGRES_USER: copilot
           POSTGRES_PASSWORD: copilot
@@ -48,7 +48,7 @@ jobs:
       - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4 # v4
       - run: helm lint deploy/helm/kubeops
       - run: helm template kubeops deploy/helm/kubeops -n kubeops > /dev/null
-      - run: helm template kubeops deploy/helm/kubeops -n kubeops --set executor.enabled=true > /dev/null
+      - run: helm template kubeops deploy/helm/kubeops -n kubeops > /dev/null
 
   yaml:
     runs-on: ubuntu-latest

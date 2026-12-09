@@ -1,0 +1,28 @@
+name: cron_01_suspended
+description: CronJob was suspended and no longer schedules.
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubeCronJobNotScheduled
+    cronjob: cleanup
+evidence:
+- id: ev-1
+  source: cronjob
+  summary: '{"name": "cleanup", "schedule": "*/10 * * * *", "suspend": true, "lastScheduleTime": "2026-12-01T03:20:00Z",
+    "active": 0}'
+- id: ev-2
+  source: namespace_events
+  summary: Normal SuccessfulCreate job/cleanup-2923 (9 days ago); no events since
+- id: ev-3
+  source: workloads
+  summary: cronjob/cleanup suspended
+expect:
+  cause_category: cronjob_not_running
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

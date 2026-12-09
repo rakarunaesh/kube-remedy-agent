@@ -6,7 +6,7 @@ metadata:
   name: kubeops-lab-alerts
   namespace: monitoring
   labels:
-    release: prometheus   # match your Prometheus ruleSelector
+    release: kube-prometheus-stack   # must match the Helm release name (Prometheus ruleSelector)
 spec:
   groups:
     - name: kubeops-lab
@@ -58,3 +58,45 @@ spec:
           for: 0m
           labels: {severity: warning, env: lab}
           annotations: {summary: "Pod {{ $labels.pod }} was evicted"}
+    - name: kubeops-lab-workloads
+      rules:
+        - alert: KubeDeploymentRolloutStuck
+          expr: max by (namespace, deployment) (kube_deployment_status_condition{namespace=~"boutique-lab|boutique-app", condition="Progressing", status="false"}) == 1
+          for: 5m
+          labels: {severity: warning, env: lab}
+          annotations: {summary: "Rollout of {{ $labels.deployment }} is stuck"}
+        - alert: KubeStatefulSetReplicasMismatch
+          expr: max by (namespace, statefulset) (kube_statefulset_status_replicas_ready{namespace=~"boutique-lab|boutique-app"} != kube_statefulset_status_replicas{namespace=~"boutique-lab|boutique-app"})
+          for: 5m
+          labels: {severity: warning, env: lab}
+          annotations: {summary: "StatefulSet {{ $labels.statefulset }} has replicas not ready"}
+        - alert: KubeDaemonSetRolloutStuck
+          expr: max by (namespace, daemonset) (kube_daemonset_status_number_ready{namespace=~"boutique-lab|boutique-app"} < kube_daemonset_status_desired_number_scheduled{namespace=~"boutique-lab|boutique-app"})
+          for: 5m
+          labels: {severity: warning, env: lab}
+          annotations: {summary: "DaemonSet {{ $labels.daemonset }} is not running on every node"}
+        - alert: KubeJobFailed
+          expr: max by (namespace, job_name) (kube_job_status_failed{namespace=~"boutique-lab|boutique-app"}) > 0
+          for: 1m
+          labels: {severity: warning, env: lab}
+          annotations: {summary: "Job {{ $labels.job_name }} failed"}
+        - alert: KubeCronJobNotScheduled
+          expr: max by (namespace, cronjob) (time() - kube_cronjob_status_last_schedule_time{namespace=~"boutique-lab|boutique-app"} > 3600) or max by (namespace, cronjob) (kube_cronjob_spec_suspend{namespace=~"boutique-lab|boutique-app"} == 1)
+          for: 10m
+          labels: {severity: warning, env: lab}
+          annotations: {summary: "CronJob {{ $labels.cronjob }} is not running"}
+        - alert: KubePdbNotAllowingDisruptions
+          expr: max by (namespace, poddisruptionbudget) (kube_poddisruptionbudget_status_pod_disruptions_allowed{namespace=~"boutique-lab|boutique-app"}) == 0
+          for: 10m
+          labels: {severity: warning, env: lab}
+          annotations: {summary: "PDB {{ $labels.poddisruptionbudget }} allows no disruptions"}
+        - alert: CPUThrottlingHigh
+          expr: sum by (namespace, pod, container) (increase(container_cpu_cfs_throttled_periods_total{namespace=~"boutique-lab|boutique-app"}[5m])) / sum by (namespace, pod, container) (increase(container_cpu_cfs_periods_total{namespace=~"boutique-lab|boutique-app"}[5m])) > 0.5
+          for: 10m
+          labels: {severity: warning, env: lab}
+          annotations: {summary: "Container {{ $labels.container }} in {{ $labels.pod }} is CPU throttled"}
+        - alert: KubeNodeNotReady
+          expr: max by (node) (kube_node_status_condition{condition="Ready", status="true"} == 0)
+          for: 5m
+          labels: {severity: critical, env: lab}
+          annotations: {summary: "Node {{ $labels.node }} is not Ready"}

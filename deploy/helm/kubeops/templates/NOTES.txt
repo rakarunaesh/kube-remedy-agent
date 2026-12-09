@@ -7,7 +7,6 @@ LLM_API_KEY, DATABASE_URL, API_KEY (and optionally MCP_K8S_TOKEN):
     --from-literal=LLM_API_KEY=... --from-literal=DATABASE_URL=... --from-literal=API_KEY=...
 
 MCP may read: {{ join ", " .Values.lab.namespaces }}
-Executor: {{ if .Values.executor.enabled }}ENABLED (patch on services in the lab namespaces){{ else }}disabled (set executor.enabled=true){{ end }}
 
 Reach the agent API:
   kubectl -n {{ .Release.Namespace }} port-forward svc/kubeops-agent 8000:8000

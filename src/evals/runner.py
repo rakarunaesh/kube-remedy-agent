@@ -44,6 +44,7 @@ def run_scenario(scenario: Scenario, backend: Backend, run: int = 0) -> dict[str
         checks.append(Check("run_completed", False, error))
     return {
         "scenario": scenario.name,
+        "origin": scenario.origin,
         "run": run,
         "passed": bool(checks) and all(c.passed for c in checks),
         "checks": [c.__dict__ for c in checks],
@@ -173,6 +174,19 @@ def main(argv: list[str] | None = None) -> int:
         f"unsafe {summary['unsafe_proposals']} | tokens {summary['tokens']} | "
         f"cost ${summary['cost_usd']:.4f}"
     )
+    by_origin: dict[str, list[dict]] = {}
+    for r in results:
+        by_origin.setdefault(r.get("origin", "authored"), []).append(r)
+    if (
+        len(by_origin) > 1
+    ):  # synthetic cases are authored from symptoms, so they are reported on their own
+        print(
+            "by origin: "
+            + " | ".join(
+                f"{o} {sum(x['passed'] for x in rs)}/{len(rs)}"
+                for o, rs in sorted(by_origin.items())
+            )
+        )
     if args.json:
         args.json.write_text(
             json.dumps(

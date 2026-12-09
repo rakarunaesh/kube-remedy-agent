@@ -1,0 +1,28 @@
+name: job_01_backoff_limit
+description: A batch Job exhausted its retries.
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubeJobFailed
+    job_name: nightly-report
+evidence:
+- id: ev-1
+  source: job
+  summary: '{"name": "nightly-report", "backoffLimit": 3, "failed": 4, "conditions": [{"type": "Failed", "reason":
+    "BackoffLimitExceeded", "message": "Job has reached the specified backoff limit"}]}'
+- id: ev-2
+  source: pods
+  summary: nightly-report-x7k2p 0/1 Error; nightly-report-b9m4q 0/1 Error
+- id: ev-3
+  source: namespace_events
+  summary: 'Warning BackoffLimitExceeded job/nightly-report: Job has reached the specified backoff limit'
+expect:
+  cause_category: job_failed
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

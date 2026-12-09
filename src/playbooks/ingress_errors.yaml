@@ -1,0 +1,6 @@
+name: ingress_errors
+description: Ingress returns 5xx (no ready backend, wrong port)
+match:
+  alertnames: [IngressHighErrorRate, KubeIngress5xx]
+collect: [ingress, service, endpoints, pods]
+runbook: service_selector_mismatch.md

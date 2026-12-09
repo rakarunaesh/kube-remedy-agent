@@ -8,21 +8,3 @@ metadata:
 data:
   policy.yaml: |
     {{- include "kubeops.policyDoc" . | nindent 4 }}
-{{- if and (eq .Values.identity.mode "spiffe") .Values.executor.enabled }}
----
-# The executor's policy keyed by SPIFFE ID: only the agent's ID holds the critical fix tool.
-apiVersion: v1
-kind: ConfigMap
-metadata:
-  name: kubeops-executor-policy
-  namespace: {{ .Release.Namespace }}
-  labels:
-    {{- include "kubeops.labels" . | nindent 4 }}
-data:
-  policy.yaml: |
-    critical_tools: [patch_service_selector]
-    identities:
-      {{ include "kubeops.spiffeId" (dict "root" . "sa" "kubeops-agent") }}:
-        allow_critical: [patch_service_selector]
-    never_allow: [get_secret, exec_in_pod, delete_resource]
-{{- end }}

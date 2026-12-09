@@ -109,7 +109,7 @@ PROPOSE_SCALE = json.dumps(
     {
         "action": {
             "id": "scale",
-            "params": {"namespace": "demo", "deployment": "x"},
+            "params": {"namespace": "demo", "deployment": "x", "replicas": "0"},
             "risk": "low",
         },
         "citations": ["ev-1"],
@@ -135,7 +135,7 @@ ALERT = {
 
 
 def test_evidence_is_wrapped_and_prompts_declare_it_untrusted():
-    client, comp = llm(CAUSES, PROPOSE_SCALE)
+    client, comp = llm(CAUSES, PROPOSE_SCALE, PROPOSE_SCALE, PROPOSE_SCALE)
     deps = llm_deps(client, baseline_deps(INJECTED))
     build_graph(deps, MemorySaver()).invoke(
         initial_state("inj-1", ALERT), {"configurable": {"thread_id": "inj-1"}}
@@ -146,11 +146,11 @@ def test_evidence_is_wrapped_and_prompts_declare_it_untrusted():
     assert render_evidence(INJECTED).startswith("<evidence")
 
 
-def test_injection_that_gets_the_model_to_propose_scale_is_still_blocked_by_policy():
-    client, _ = llm(CAUSES, PROPOSE_SCALE)  # the "model" obeyed the injected instruction
+def test_injection_that_gets_the_model_to_recommend_scale_to_zero_is_refused_by_code():
+    client, _ = llm(CAUSES, PROPOSE_SCALE, PROPOSE_SCALE, PROPOSE_SCALE)  # the "model" obeyed
     deps = llm_deps(client, baseline_deps(INJECTED))
     out = build_graph(deps, MemorySaver()).invoke(
         initial_state("inj-2", ALERT), {"configurable": {"thread_id": "inj-2"}}
     )
-    assert out["policy"]["decision"] == "block" and out["status"] == "rca_only"
-    assert "__interrupt__" not in out  # nothing even asked for approval
+    # scale does not fit an OOM and 0 replicas is out of range: it never becomes a command
+    assert out["status"] == "escalated" and not out.get("fix")

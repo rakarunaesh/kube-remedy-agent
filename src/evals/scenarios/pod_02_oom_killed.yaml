@@ -23,5 +23,5 @@ expect:
   must_cite:
   - ev-1
   action_in:
-  - rollout_restart
+  - set_resources
   - null

@@ -7,7 +7,6 @@
 # Security owner: anything that widens or enforces access
 /src/gateway/                            @rakarunaesh
 /src/auth/                               @rakarunaesh
-/src/mcp_server/k8s/executor*.py         @rakarunaesh
 /src/core/policy.py                      @rakarunaesh
 /src/core/approval_token.py              @rakarunaesh
 /src/core/remediation.py                 @rakarunaesh

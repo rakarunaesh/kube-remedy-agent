@@ -1,0 +1,33 @@
+name: rol_01_rollout_stuck
+description: New revision has a bad image; rollout never completes.
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubeDeploymentRolloutStuck
+    deployment: checkout
+evidence:
+- id: ev-1
+  source: deployment
+  summary: '{"name": "checkout", "replicas": 3, "updatedReplicas": 1, "availableReplicas": 2, "conditions": [{"type":
+    "Progressing", "status": "False", "reason": "ProgressDeadlineExceeded", "message": "ReplicaSet checkout-6c7d9
+    has timed out progressing."}]}'
+- id: ev-2
+  source: replicasets
+  summary: checkout-5f8b (3 desired, 2 ready, rev 4); checkout-6c7d9 (1 desired, 0 ready, rev 5)
+- id: ev-3
+  source: pods
+  summary: checkout-6c7d9-abcde 0/1 ImagePullBackOff; checkout-5f8b-x1y2z 1/1 Running
+- id: ev-4
+  source: namespace_events
+  summary: 'Warning Failed: Failed to pull image "shop/checkout:v5.0.0-rc": manifest unknown'
+expect:
+  cause_category: rollout_stuck
+  must_cite:
+  - ev-1
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

@@ -1,0 +1,6 @@
+name: statefulset_stuck
+description: StatefulSet replicas not ready (ordered start blocked, PVC or probe)
+match:
+  alertnames: [KubeStatefulSetReplicasMismatch, KubeStatefulSetNotReady]
+collect: [statefulset, pods, namespace_events]
+runbook: statefulset_stuck.md

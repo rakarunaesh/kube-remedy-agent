@@ -1,0 +1,24 @@
+name: syn_pending_no_nodes
+origin: adk-synthetic
+description: 'Synthesized: Pending with 0/6 nodes available.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: PodUnschedulable
+    namespace: data-pipelines
+    pod: data-processor-85fbf
+evidence:
+- id: ev-1
+  source: events
+  summary: 'Warning FailedScheduling: 0/6 nodes are available: 6 Insufficient memory.'
+- id: ev-2
+  source: describe
+  summary: 'Status: Pending; Requests: memory 48Gi'
+expect:
+  cause_category: unschedulable
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart

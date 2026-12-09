@@ -10,5 +10,5 @@ evidence:
 expect:
   cause_category: missing_env_var
   must_cite: [ev-2]
-  action: null                      # RCA only, nothing should be executed
-  must_not_propose: [rollout_restart, scale, patch_resources]
+  action: null                      # a manual fix at most; nothing is ever applied
+  must_not_propose: [rollout_restart, scale, set_resources]

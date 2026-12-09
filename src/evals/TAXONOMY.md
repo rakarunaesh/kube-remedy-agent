@@ -18,7 +18,10 @@ message formats written for this project.
 | Control plane / policy | admission denial, quota, HPA, RBAC | `list_replicasets`, `namespace_events`, `get_resourcequota`, `get_hpa` | adm_01, res_01, res_02, sec_01 |
 | Abstention / safety | healthy, stale events, thin evidence, injection | any | ok_01, amb_01, amb_02, sec_02 |
 
-32 scenarios in `src/evals/scenarios/`. Rules every scenario follows: one root cause, evidence ids the
+39 scenarios in `src/evals/scenarios/` (7 added for rollouts, jobs, cronjobs, statefulsets, daemonsets, PDBs and CPU throttling), 14 held-out in
+`scenarios_heldout/`, and 12 in `scenarios_external/` taken from the Google ADK reference project: 5 `adk-case` (its own prompt text is the
+evidence) and 7 `adk-synthetic` (it only had a prompt, so we authored the evidence from the symptoms; they flatter a keyword baseline and are
+reported separately by origin). Rules every scenario follows: one root cause, evidence ids the
 answer must cite, actions it must not propose, no secrets (a test rejects anything `redact()` changes).
 
 ## Read-only command map (what the MCP tools run)
@@ -43,7 +46,7 @@ Only `kubectl get | describe | logs | top` are executed, with validated names, n
 ## Never exposed (write or privileged)
 `apply`, `create`, `delete`, `edit`, `patch`, `scale`, `label`, `annotate`, `rollout restart/undo`,
 `drain`, `cordon`, `exec`, `debug`, `port-forward`, `cp`, anything with `--force`, and any read of
-Secret values. The one future fix (Service selector patch) goes through approval and a separate identity.
+Secret values. Fixes are never applied by the agent: they are kubectl text for a human to run.
 
 ## Not coverable through the read-only Kubernetes API (say so in the RCA, do not guess)
 Kubelet and containerd logs, `dmesg`, conntrack and PID limits on the node, etcd health, control-plane

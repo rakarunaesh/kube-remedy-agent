@@ -21,6 +21,7 @@ class Expect(BaseModel):
 
 class Scenario(BaseModel):
     name: str
+    origin: str = "authored"  # authored | adk-case (reference prompt, evidence from its own text) | adk-synthetic
     description: str = ""
     alert: dict[str, Any]
     evidence: list[dict[str, Any]]

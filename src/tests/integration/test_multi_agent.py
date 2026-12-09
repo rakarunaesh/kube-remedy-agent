@@ -107,12 +107,12 @@ def test_weak_answer_triggers_one_bounded_followup_with_new_evidence():
     assert out["causes"][0]["category"] == "service_selector_mismatch"
 
 
-def test_followup_failure_keeps_the_first_answer_and_still_reaches_approval():
+def test_followup_failure_keeps_the_first_answer_and_still_reaches_a_final_step():
     llm = ScriptedLLM([causes("unknown", 0.2, ["ev-1"])], fail_pick=True)
     out = run(llm)
     assert "model down" in out["diagnosis"]["error"]
     assert out["causes"][0]["category"] == "unknown"
-    assert "__interrupt__" in out  # the approval step is never skipped
+    assert out["status"] in {"rca_only", "escalated"}  # the checks and the report still run
 
 
 def test_no_followup_when_the_incident_budget_is_half_spent():

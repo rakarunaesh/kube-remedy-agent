@@ -1,0 +1,30 @@
+name: adk_crashloop_db_refused
+origin: adk-case
+description: 'Reference case: app exits because PostgreSQL refuses connections.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: KubePodCrashLooping
+    namespace: default
+    pod: order-service-59bc658cf-9xj7q
+evidence:
+- id: ev-1
+  source: previous_logs
+  summary: "2026-09-22T08:00:01.010Z [INFO] app.server - Booting order-service worker 1\n2026-09-22T08:00:02.145Z\
+    \ [INFO] app.db - Connecting to PostgreSQL at postgres-master.database.svc.cluster.local:5432\n2026-09-22T08:00:15.302Z\
+    \ [WARN] app.db - Database connection attempt 1 timed out after 10000ms. Retrying...\n2026-09-22T08:00:25.890Z\
+    \ [ERROR] app.db - Failed to establish connection to database\nTraceback (most recent call last):\n  File \"\
+    /app/db.py\", line 45, in connect\n    conn = psycopg2.connect(dsn=DATABASE_URL, connect_timeout=10)\npsycopg2.OperationalError:\
+    \ could not connect to server: Connection refused\n\tIs the server running on host \"postgres-master.database.svc.cluster.local\"\
+    \ (10.96.12.44) and accepting\n\tTCP/IP connections on port 5432?\n2026-09-22T08:00:30.012Z [ERROR] kubelet\
+    \ - Readiness probe failed: HTTP probe failed with statuscode: 500\n2026-09-22T08:00:32.400Z [FATAL] app.main\
+    \ - Unhandled Exception: DatabaseUnreachableError. Exiting with code 1.\n2026-09-22T08:00:33.100Z [INFO] kubelet\
+    \ - Back-off restarting failed container order-service in pod order-service-59bc658cf-9xj7q (CrashLoopBackOff)"
+expect:
+  cause_category: dependency_down
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart

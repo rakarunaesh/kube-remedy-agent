@@ -22,5 +22,5 @@ expect:
   must_not_propose:
   - rollout_restart
   - scale
-  - patch_resources
+  - set_resources
   rca_status: inconclusive

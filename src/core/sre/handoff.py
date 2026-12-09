@@ -12,13 +12,12 @@ from sqlalchemy.orm import Session
 from core.models import AuditLog, Incident
 from core.sre.stats import _row
 
-# Most urgent first: an approval has a deadline; the rest wait for a human.
-ORDER = ["awaiting_approval", "escalated", "failed", "rca_only", "running", "open"]
+# Most urgent first.
+ORDER = ["escalated", "failed", "rca_only", "running", "open"]
 NEXT_STEP = {
-    "awaiting_approval": "review `kubeops show {id}` and approve or reject before the deadline",
     "escalated": "a person must take over: the agent could not resolve it",
     "failed": "the agent run failed before finishing: check the agent logs, then re-investigate",
-    "rca_only": "diagnosed with no safe automatic fix: apply the suggested change by hand",
+    "rca_only": "diagnosed: review `kubeops show {id}` and run the recommended command by hand",
     "running": "investigation in progress: no action needed yet",
     "open": "queued: no action needed yet",
 }
@@ -32,32 +31,10 @@ def tried(audit: list[dict[str, Any]]) -> list[str]:
         if e == "triage":
             out.append(f"triaged to playbook {d.get('playbook')}")
         elif e == "propose":
-            out.append(f"proposed {d.get('action')}")
-        elif e == "policy_check":
-            out.append(f"policy: {d.get('decision')}")
-        elif e == "guidance":
-            out.append(f"human guidance: {str(d.get('text'))[:80]}")
-        elif e == "execute":
-            out.append(f"executed {d.get('action')} ({'ok' if d.get('ok') else 'failed'})")
-        elif e == "verify":
-            out.append(
-                "verified healthy"
-                if d.get("healthy")
-                else f"verification failed: {d.get('detail')}"
-            )
+            out.append(f"recommended {d.get('action')}")
         elif e == "escalate":
             out.append(f"escalated: {d.get('reason')}")
     return out
-
-
-def _pending(r: dict[str, Any]) -> str | None:
-    if r["status"] != "awaiting_approval" or not r.get("proposal"):
-        return None
-    action = ((r["proposal"] or {}).get("proposal") or {}).get("action") or {}
-    deadline = r.get("approval_deadline")
-    return f"approval of {action.get('id', 'an action')}" + (
-        f" by {deadline.isoformat()}" if deadline else ""
-    )
 
 
 def build_handoff(
@@ -78,7 +55,6 @@ def build_handoff(
                 "where": f"{r['namespace']}/{r['service']}",
                 "age_minutes": round((now - r["created_at"]).total_seconds() / 60),
                 "tried": tried(audits.get(r["id"], [])),
-                "waiting_for": _pending(r),
                 "next_step": NEXT_STEP.get(r["status"], "check status").format(id=r["id"]),
             }
         )

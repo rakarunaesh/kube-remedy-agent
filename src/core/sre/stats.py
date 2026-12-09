@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from core.models import Incident
 
-NEEDS_HUMAN = {"escalated", "rca_only", "failed"}
+NEEDS_HUMAN = {"escalated", "failed"}  # the agent could not produce a diagnosis
 
 
 def _by_count(row: dict[str, Any]) -> int:
@@ -34,8 +34,6 @@ def _row(i: Incident) -> dict[str, Any]:
         "resolved_at": i.resolved_at,
         "cost_usd": i.cost_usd,
         "tokens": i.tokens_total,
-        "proposal": i.proposal,
-        "approval_deadline": i.approval_deadline,
     }
 
 

@@ -8,7 +8,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-from core.policy import NO_ACTION
+from core.commands import NO_ACTION
 
 MIN_MODEL_CONFIDENCE = 0.4  # below this the answer is treated as a guess and the RCA abstains
 ABSTAIN_CATEGORIES = {"unknown"}
@@ -43,6 +43,13 @@ VERIFY: dict[str, list[str]] = {
     "rbac_forbidden": ["Request no longer returns Forbidden", "Role grants only the needed verb"],
     "init_container_failure": ["Init containers complete", "Pod reaches Running"],
     "image_arch_mismatch": ["Image runs on the node architecture", "No exec format error"],
+    "rollout_stuck": ["Rollout completes (new ReplicaSet fully available)", "Progressing is True"],
+    "job_failed": ["Job completes", "No new failed pods"],
+    "cronjob_not_running": ["lastScheduleTime advances", "A new Job is created on schedule"],
+    "statefulset_stuck": ["readyReplicas equals replicas", "The first failing pod becomes Ready"],
+    "daemonset_incomplete": ["numberReady equals desiredNumberScheduled"],
+    "pdb_blocking": ["disruptionsAllowed is above 0", "The drain or rollout proceeds"],
+    "cpu_throttling": ["Throttling falls", "Latency returns to normal"],
     "admission_denied": ["ReplicaSet creates pods", "No FailedCreate admission message"],
 }
 
@@ -109,6 +116,12 @@ def build_rca(state: dict[str, Any]) -> RcaReport:
     unknown_refs = [r for r in refs if r not in evidence]
     if unknown_refs:
         return abstain(f"cites evidence that does not exist: {unknown_refs}", cat)
+    if state.get("unsupported_claims"):
+        return abstain(
+            "the cause states facts no cited evidence contains: "
+            + "; ".join(state["unsupported_claims"][:3]),
+            cat,
+        )
     if float(top.get("confidence", 0)) < MIN_MODEL_CONFIDENCE:
         return abstain("model confidence below threshold", cat)
     good = [r for r in refs if not evidence[r].get("error")]

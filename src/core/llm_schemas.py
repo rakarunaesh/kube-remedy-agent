@@ -30,6 +30,13 @@ Category = Literal[
     "rbac_forbidden",
     "init_container_failure",
     "image_arch_mismatch",
+    "rollout_stuck",
+    "job_failed",
+    "cronjob_not_running",
+    "statefulset_stuck",
+    "daemonset_incomplete",
+    "pdb_blocking",
+    "cpu_throttling",
     "unknown",
 ]
 
@@ -57,8 +64,16 @@ class CauseList(BaseModel):
 
 
 class Action(BaseModel):
+    """A RECOMMENDED fix. Nothing is executed: code renders the kubectl text from these fields."""
+
     id: Literal[
-        "rollout_restart", "scale", "patch_resources", "patch_service_selector", "no_action"
+        "patch_service_selector",
+        "rollout_restart",
+        "rollout_undo",
+        "scale",
+        "set_resources",
+        "manual",
+        "no_action",
     ]
     params: dict[str, str] = Field(default_factory=dict)
     risk: Literal["none", "low", "medium", "high"] = "low"

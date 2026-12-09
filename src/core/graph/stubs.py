@@ -8,11 +8,9 @@ from core.graph.deps import Deps
 
 @dataclass
 class StubBackend:
-    action_id: str = "rollout_restart"
+    action_id: str = "set_resources"
     hallucinate_first: bool = False  # first proposal cites a non-existent evidence id
     hallucinate_always: bool = False
-    healthy_after_executions: int = 1  # healthy once execute has run this many times
-    executions: list[dict] = field(default_factory=list)
     notifications: list[str] = field(default_factory=list)
     propose_calls: int = 0
     feedback_seen: list[list[str]] = field(default_factory=list)
@@ -31,11 +29,8 @@ class StubBackend:
             ],
             retrieve=lambda s: [{"id": "rb-1", "text": "Runbook: OOMKilled"}],
             propose=self._propose,
-            verify_claims=lambda s: [],
+            verify_claims=lambda s: ([], []),
             notify=lambda event, s: self.notifications.append(event),
-            execute=self._execute,
-            check_health=self._health,
-            write_postmortem=lambda s: f"Postmortem for {s.get('incident_id')}",
         )
 
     def _collect(self, s: dict[str, Any]) -> list[dict]:
@@ -43,8 +38,6 @@ class StubBackend:
             {"id": "ev-1", "source": "k8s", "summary": "exit code 137, OOMKilled=true"},
             {"id": "ev-2", "source": "metrics", "summary": "memory at 100% of limit"},
         ]
-        if s.get("attempts", 0) > 0:
-            ev.append({"id": "ev-3", "source": "k8s", "summary": "still restarting after fix"})
         return ev
 
     def _propose(self, s: dict[str, Any], feedback: list[str]) -> dict:
@@ -55,17 +48,14 @@ class StubBackend:
         return {
             "action": {
                 "id": self.action_id,
-                "params": {"namespace": labels.get("namespace"), "deployment": labels.get("pod")},
+                "params": {
+                    "namespace": labels.get("namespace"),
+                    "deployment": labels.get("pod"),
+                    "container": "app",
+                    "memory_limit": "512Mi",
+                },
                 "risk": "low",
                 "rollback": "kubectl rollout undo",
             },
             "citations": ["ev-1", "ev-99" if bad else "rb-1"],
         }
-
-    def _execute(self, action: dict) -> dict:
-        self.executions.append(action)
-        return {"ok": True, "detail": f"ran {action['id']}"}
-
-    def _health(self, s: dict[str, Any]) -> dict:
-        ok = len(self.executions) >= self.healthy_after_executions
-        return {"healthy": ok, "detail": "ready" if ok else "still crash looping"}

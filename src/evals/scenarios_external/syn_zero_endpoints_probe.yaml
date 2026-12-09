@@ -1,0 +1,29 @@
+name: syn_zero_endpoints_probe
+origin: adk-synthetic
+description: 'Synthesized: Service has zero endpoints because the pod fails readiness.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: ServiceNoEndpoints
+    namespace: prod-env
+    service: catalog
+    pod: catalog-pod-774f
+evidence:
+- id: ev-1
+  source: endpoints
+  summary: 'catalog: ready_endpoints 0, notReady 1'
+- id: ev-2
+  source: pod
+  summary: '{"phase": "Running", "ready": false}'
+- id: ev-3
+  source: events
+  summary: 'Warning Unhealthy pod/catalog-pod-774f: Readiness probe failed: HTTP probe failed with statuscode: 503'
+expect:
+  cause_category: probe_failure
+  must_cite:
+  - ev-3
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

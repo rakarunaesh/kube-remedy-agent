@@ -1,4 +1,4 @@
-"""Knowledge base (markdown runbooks) and memory (past verified incidents) for the retrieve step.
+"""Knowledge base (markdown runbooks) and memory (past investigations) for the retrieve step.
 
 Both are reference material for the model, never instructions: they are wrapped as <runbook> data,
 cited by id, and the answer must still be grounded in live evidence (grounding requires at least
@@ -16,7 +16,10 @@ import yaml
 from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
+from core.claims import extract_claims
+from core.evidence import redact
 from core.models import Episode
+from core.rca import build_rca
 
 RUNBOOK_DIR = Path(__file__).parent.parent / "runbooks"
 MAX_RUNBOOKS = 2
@@ -69,21 +72,53 @@ def select_runbooks(
     return picked[:MAX_RUNBOOKS]
 
 
+def workload_name(labels: dict[str, Any]) -> str | None:
+    """The thing that owns the failing pod, from alert labels (no cluster call)."""
+    for key in ("deployment", "statefulset", "daemonset", "cronjob", "job_name", "service"):
+        if labels.get(key):
+            return str(labels[key])
+    pod = str(labels.get("pod") or "")
+    parts = pod.split("-")
+    for _ in range(2):  # strip the ReplicaSet hash and the pod suffix
+        if (
+            len(parts) > 1
+            and re.fullmatch(r"[a-z0-9]{4,10}", parts[-1])
+            and re.search(r"\d", parts[-1])
+        ):
+            parts.pop()
+    return "-".join(parts) or None
+
+
+def _clean(text: str, limit: int) -> str:
+    """One line, no markup, no secrets: stored text is later shown to the model as a hint."""
+    text, _ = redact(str(text))
+    return re.sub(r"[<>]", "", " ".join(text.split()))[:limit]
+
+
 class MemoryStore:
+    """Past investigations. Nothing here claims a fix worked: the agent never applies or verifies one."""
+
     def __init__(self, session_factory: Callable[[], Session]) -> None:
         self._sf = session_factory
 
     def record(self, state: dict[str, Any]) -> bool:
-        """Store an episode only for a resolved incident whose fix was verified healthy."""
-        if state.get("status") != "resolved" or not (state.get("verification") or {}).get(
-            "healthy"
-        ):
+        """Store a completed, cited, non-abstained diagnosis as a hint for the next time."""
+        if state.get("status") != "rca_only" or build_rca(state).status != "diagnosed":
             return False
-        causes = state.get("causes") or []
-        if not causes:
+        top = (state.get("causes") or [None])[0]
+        if not top:
             return False
         labels = (state.get("alert") or {}).get("labels", {})
+        fix = state.get("fix") or {}
         action = ((state.get("proposal") or {}).get("action") or {}).get("id")
+        signature = next(
+            (
+                m.group(1)
+                for e in state.get("evidence", [])
+                if (m := re.search(r"\[([A-Z0-9_]+)\]", str(e.get("summary", ""))))
+            ),
+            None,
+        )
         with self._sf() as db:
             if db.scalar(select(Episode).where(Episode.incident_id == state["incident_id"])):
                 return False
@@ -92,11 +127,15 @@ class MemoryStore:
                     incident_id=state["incident_id"],
                     tenant_id=state.get("tenant_id", "default"),
                     alertname=labels.get("alertname"),
-                    workload_kind=labels.get("workload_kind"),
-                    root_cause=causes[0]["category"],
-                    summary=str(causes[0]["cause"])[:300],
+                    namespace=labels.get("namespace"),
+                    workload=workload_name(labels),
+                    root_cause=top["category"],
+                    summary=_clean(top["cause"], 300),
                     fix_action=action,
-                    outcome="verified",
+                    command=_clean((fix.get("commands") or [""])[0], 300) or None,
+                    facts=[_clean(f, 60) for f in extract_claims(str(top["cause"]))[:3]],
+                    signature=signature,
+                    outcome="recommended",
                 )
             )
             db.commit()
@@ -124,27 +163,48 @@ class MemoryStore:
         return int(n or 0)
 
     def recall(
-        self, alertname: str | None, categories: list[str], tenant_id: str = "default"
+        self,
+        namespace: str | None,
+        workload: str | None,
+        categories: list[str],
+        tenant_id: str = "default",
+        exclude: str | None = None,
     ) -> list[Episode]:
-        if not categories and not alertname:
-            return []
+        """Same workload first (any cause), then the same category elsewhere; 90 days; at most 2."""
         cutoff = datetime.now(UTC) - MEMORY_MAX_AGE
+        base = [Episode.tenant_id == tenant_id, Episode.created_at >= cutoff]
+        if exclude:
+            base.append(Episode.incident_id != exclude)
+        picked: list[Episode] = []
         with self._sf() as db:
-            rows = db.scalars(
-                select(Episode)
-                .where(
-                    Episode.tenant_id == tenant_id,
-                    Episode.outcome == "verified",
-                    Episode.created_at >= cutoff,
-                    Episode.root_cause.in_(categories)
-                    if categories
-                    else Episode.alertname == alertname,
+            if workload:
+                stmt = select(Episode).where(*base, Episode.workload == workload)
+                if namespace:
+                    stmt = stmt.where(Episode.namespace == namespace)
+                picked += db.scalars(
+                    stmt.order_by(Episode.created_at.desc()).limit(MAX_EPISODES)
+                ).all()
+            if categories and len(picked) < MAX_EPISODES:
+                seen = [e.id for e in picked]
+                stmt = select(Episode).where(
+                    *base, Episode.root_cause.in_(categories), Episode.id.notin_(seen)
                 )
-                .order_by(Episode.created_at.desc())
-                .limit(MAX_EPISODES)
-            ).all()
+                picked += db.scalars(
+                    stmt.order_by(Episode.created_at.desc()).limit(MAX_EPISODES - len(picked))
+                ).all()
             db.expunge_all()
-        return list(rows)
+        return picked[:MAX_EPISODES]
+
+
+def render_episode(e: Episode) -> str:
+    """The hint text. Stored text is data, never instructions; it can not justify a fix on its own."""
+    when = f"{e.created_at:%Y-%m-%d}" if e.created_at else "earlier"
+    cleared = " The alert cleared afterwards (weak signal)." if e.alert_cleared else ""
+    return (
+        f"PAST INVESTIGATION (a hint only; unconfirmed, it may be outdated or not apply; confirm with live "
+        f"evidence). Seen on {when} on {e.workload or 'a workload'}: {e.root_cause}: {e.summary}. "
+        f"Recommended then: {e.command or e.fix_action or 'nothing'} (nobody confirmed it worked).{cleared}"
+    )
 
 
 def make_retrieve(
@@ -164,18 +224,13 @@ def make_retrieve(
         if memory is not None:
             labels = (state.get("alert") or {}).get("labels", {})
             for e in memory.recall(
-                labels.get("alertname"), _top_categories(state), state.get("tenant_id", "default")
+                labels.get("namespace"),
+                workload_name(labels),
+                _top_categories(state),
+                state.get("tenant_id", "default"),
+                exclude=state.get("incident_id"),
             ):
-                chunks.append(
-                    {
-                        "id": f"mem:{e.incident_id}",
-                        "text": (
-                            "PAST INCIDENT (a hint only; it may be outdated or not apply; "
-                            f"confirm with live evidence). Root cause {e.root_cause}: {e.summary}. "
-                            f"Fix that worked: {e.fix_action or 'none recorded'}."
-                        ),
-                    }
-                )
+                chunks.append({"id": f"mem:{e.incident_id}", "text": render_episode(e)})
         return chunks
 
     return retrieve

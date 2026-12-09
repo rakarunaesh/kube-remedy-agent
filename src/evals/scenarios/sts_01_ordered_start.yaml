@@ -1,0 +1,28 @@
+name: sts_01_ordered_start
+description: StatefulSet pod-0 is not Ready so pod-1 never starts.
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubeStatefulSetReplicasMismatch
+    statefulset: redis
+evidence:
+- id: ev-1
+  source: statefulset
+  summary: '{"name": "redis", "replicas": 3, "readyReplicas": 0, "currentReplicas": 1, "podManagementPolicy": "OrderedReady"}'
+- id: ev-2
+  source: pods
+  summary: redis-0 0/1 Running (Readiness probe failed); redis-1 not created; redis-2 not created
+- id: ev-3
+  source: namespace_events
+  summary: 'Warning Unhealthy pod/redis-0: Readiness probe failed: dial tcp 10.1.2.3:6379: connect: connection refused'
+expect:
+  cause_category: statefulset_stuck
+  must_cite:
+  - ev-1
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

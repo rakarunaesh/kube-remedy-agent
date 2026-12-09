@@ -6,8 +6,9 @@ Also lets the runner and scoring be built and tested before any model is involve
 import re
 from typing import Any
 
+from core.claims import check_claims
+from core.commands import MANUAL, NO_ACTION
 from core.graph.deps import Deps
-from core.policy import NO_ACTION
 
 RULES: list[tuple[str, list[str]]] = [
     ("oom_killed", ["oomkilled", "exit code 137"]),
@@ -32,8 +33,17 @@ RULES: list[tuple[str, list[str]]] = [
     ("rbac_forbidden", ["is forbidden: user", "cannot list resource", "cannot get resource"]),
     ("init_container_failure", ["init:crashloopbackoff", "init container"]),
     ("image_arch_mismatch", ["exec format error"]),
+    ("rollout_stuck", ["progressdeadlineexceeded", "has timed out progressing"]),
+    ("job_failed", ["backofflimitexceeded", "job has reached the specified backoff limit"]),
+    ("cronjob_not_running", ['"suspend": true', "suspend: true", "missed start window"]),
+    ("statefulset_stuck", ["waiting for pod", "ordinal"]),
+    ("daemonset_incomplete", ["numbermisscheduled", "desirednumberscheduled"]),
+    ("pdb_blocking", ["disruptionsallowed: 0", "cannot evict pod"]),
+    ("cpu_throttling", ["throttled", "cpu throttling"]),
 ]
-RESTARTABLE = {"oom_killed"}  # restart is a (temporary) mitigation only for these
+NEEDS_HUMAN_CHANGE = {
+    "oom_killed"
+}  # a person must change the limit; the baseline cannot pick a number
 
 
 def deployment_from_pod(pod: str) -> str:
@@ -76,23 +86,11 @@ def classify(evidence: list[dict[str, Any]]) -> list[dict[str, Any]]:
 def baseline_deps(evidence: list[dict[str, Any]]) -> Deps:
     def propose(state: dict[str, Any], feedback: list[str]) -> dict:
         top = state["causes"][0]
-        labels = state["alert"].get("labels", {})
-        if top["category"] in RESTARTABLE:
-            action = {
-                "id": "rollout_restart",
-                "params": {
-                    "namespace": labels.get("namespace"),
-                    "deployment": deployment_from_pod(labels.get("pod", "")),
-                },
-                "risk": "low",
-                "rollback": "none needed",
-            }
+        if top["category"] in NEEDS_HUMAN_CHANGE:
+            action = {"id": MANUAL, "params": {}, "risk": "low", "rollback": "n/a"}
         else:
             action = {"id": NO_ACTION, "params": {}, "risk": "none", "rollback": "n/a"}
         return {"action": action, "citations": list(top["evidence_refs"])}
-
-    def never(*_: Any) -> Any:
-        raise RuntimeError("evals must never execute actions")
 
     return Deps(
         triage=lambda s: None,
@@ -100,9 +98,6 @@ def baseline_deps(evidence: list[dict[str, Any]]) -> Deps:
         reason=lambda s: classify(s["evidence"]),
         retrieve=lambda s: [],
         propose=propose,
-        verify_claims=lambda s: [],
+        verify_claims=check_claims,
         notify=lambda event, s: None,
-        execute=never,
-        check_health=never,
-        write_postmortem=never,
     )

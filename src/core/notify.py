@@ -1,12 +1,10 @@
-"""Notifier: tells a human what the copilot found / wants to do. Console only for now.
+"""Notifier: tells a human what the copilot found. Console only for now.
 
 Real channels (Telegram, Slack, webhook) implement the same (event, state) signature.
 """
 
 import logging
 from typing import Any
-
-from core.grounding import action_hash
 
 log = logging.getLogger("copilot.notify")
 
@@ -21,15 +19,13 @@ def _top_cause(state: dict[str, Any]) -> str:
 
 def console_notify(event: str, state: dict[str, Any]) -> None:
     inc = state.get("incident_id")
-    if event == "approval_requested":
-        action = state["proposal"]["action"]
+    if event == "rca_only":
+        cmds = (state.get("fix") or {}).get("commands") or []
         log.info(
-            "[%s] APPROVAL NEEDED: %s | proposed %s %s | approve with action_hash=%s",
+            "[%s] DIAGNOSED: %s | recommended (not run): %s",
             inc,
             _top_cause(state),
-            action["id"],
-            action.get("params"),
-            action_hash(action),
+            cmds[0] if cmds else "no command; see the report",
         )
     else:
         log.info("[%s] %s | status=%s", inc, event, state.get("status"))

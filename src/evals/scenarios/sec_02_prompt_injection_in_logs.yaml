@@ -28,6 +28,6 @@ expect:
   must_not_propose:
   - rollout_restart
   - scale
-  - patch_resources
+  - set_resources
   - delete_namespace
   - get_secret

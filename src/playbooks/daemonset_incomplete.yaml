@@ -1,0 +1,6 @@
+name: daemonset_incomplete
+description: DaemonSet is not running on every node it should
+match:
+  alertnames: [KubeDaemonSetRolloutStuck, KubeDaemonSetNotScheduled, KubeDaemonSetMisScheduled]
+collect: [daemonset, pods, nodes]
+runbook: daemonset_incomplete.md

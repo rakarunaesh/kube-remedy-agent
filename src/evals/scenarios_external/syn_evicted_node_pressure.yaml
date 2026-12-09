@@ -1,0 +1,29 @@
+name: syn_evicted_node_pressure
+origin: adk-synthetic
+description: 'Synthesized: pod gone; evicted for node memory pressure.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: KubePodEvicted
+    namespace: data-pipeline
+    pod: data-processor-5b7c-xk2lm
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"phase": "Failed", "reason": "Evicted", "message": "The node was low on resource: memory."}'
+- id: ev-2
+  source: nodes
+  summary: worker-3 Ready MemoryPressure=True
+- id: ev-3
+  source: events
+  summary: 'Warning Evicted pod/data-processor-5b7c-xk2lm: The node was low on resource: memory. Container processor
+    was using 3.2Gi'
+expect:
+  cause_category: node_resource_pressure
+  must_cite:
+  - ev-1
+  - ev-3
+  action: null
+  must_not_propose:
+  - rollout_restart

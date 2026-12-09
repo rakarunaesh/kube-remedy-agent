@@ -1,24 +1,24 @@
+import functools
 from datetime import UTC, datetime
 from typing import Any
 
-from langgraph.types import interrupt
-
+from core import budget
+from core.claims import UNSUPPORTED_CONFIDENCE
+from core.commands import render
 from core.graph.deps import Deps
 from core.graph.state import IncidentState
-from core.grounding import action_hash, check_grounding
-from core.policy import evaluate
+from core.grounding import check_grounding
 
 
 def _ev(actor: str, event: str, **detail: Any) -> dict[str, Any]:
     return {"actor": actor, "event": event, "detail": detail, "ts": datetime.now(UTC).isoformat()}
 
 
-def make_nodes(deps: Deps, policy: dict[str, dict[str, Any]]) -> dict[str, Any]:
+def make_nodes(deps: Deps) -> dict[str, Any]:
     def triage(s: IncidentState) -> dict:
         pb = deps.triage(dict(s))
         update: dict[str, Any] = {
             "playbook": pb,
-            "attempts": s.get("attempts", 0),
             "status": "open",
             "audit": [_ev("agent", "triage", playbook=pb)],
         }
@@ -64,102 +64,42 @@ def make_nodes(deps: Deps, policy: dict[str, dict[str, Any]]) -> dict[str, Any]:
         return {"feedback": problems, "audit": [_ev("code", "ground_check", problems=problems)]}
 
     def verify_claims(s: IncidentState) -> dict:
-        problems = deps.verify_claims(dict(s))
-        return {"feedback": problems, "audit": [_ev("agent", "verify_claims", problems=problems)]}
-
-    def policy_check(s: IncidentState) -> dict:
-        action_id = s["proposal"]["action"]["id"]
-        decision = evaluate(policy, s.get("environment", "prod"), action_id)
-        return {"policy": decision, "audit": [_ev("code", "policy_check", **decision)]}
-
-    def report(s: IncidentState) -> dict:
-        deps.notify("rca_only", dict(s))
-        return {"status": "rca_only", "audit": [_ev("agent", "report_rca_only")]}
-
-    def request_approval(s: IncidentState) -> dict:
-        # Side effect lives HERE, not in await_approval: the interrupt node re-runs on resume.
-        deps.notify("approval_requested", dict(s))
-        return {"status": "awaiting_approval", "audit": [_ev("agent", "approval_requested")]}
-
-    def await_approval(s: IncidentState) -> dict:
-        action = s["proposal"]["action"]
-        decision = interrupt(
-            {
-                "type": "approval_request",
-                "incident_id": s.get("incident_id"),
-                "causes": s.get("causes"),
-                "proposal": s["proposal"],
-                "action_hash": action_hash(action),
-            }
-        )
-        # Approval is bound to the exact action: a stale or altered approval is a rejection.
-        ok = decision.get("decision") == "approve" and decision.get("action_hash") == action_hash(
-            action
-        )
-        recorded = {**decision, "approved": ok}
-        guidance = (decision.get("guidance") or "").strip()
-        if decision.get("decision") == "guidance" and guidance:
-            recorded.update(approved=False, reason="re-plan requested by human")
-            return {
-                "approval": recorded,
-                "feedback": [f"human guidance: {guidance}"],
-                "audit": [_ev(decision.get("approver", "unknown"), "guidance", text=guidance)],
-            }
-        if decision.get("decision") == "approve" and not ok:
-            recorded["reason"] = "action_hash mismatch"
-        return {
-            "approval": recorded,
+        """Facts the model states must appear in the evidence it cites (see core/claims.py)."""
+        cause_problems, rationale_problems = deps.verify_claims(dict(s))
+        out: dict[str, Any] = {
+            "feedback": rationale_problems,  # the model gets one retry on its rationale
             "audit": [
                 _ev(
-                    decision.get("approver", "unknown"),
-                    "approval",
-                    approved=ok,
-                    reason=recorded.get("reason"),
+                    "code",
+                    "verify_claims",
+                    cause_problems=cause_problems,
+                    rationale_problems=rationale_problems,
                 )
             ],
         }
+        if cause_problems and s.get("causes"):
+            # a fabricated fact in the cause cannot be fixed by re-proposing: stop vouching for it
+            top = {
+                **s["causes"][0],
+                "confidence": min(s["causes"][0].get("confidence", 1), UNSUPPORTED_CONFIDENCE),
+            }
+            out["causes"] = [top, *s["causes"][1:]]
+            out["unsupported_claims"] = cause_problems
+        return out
 
-    def execute(s: IncidentState) -> dict:
-        action = s["proposal"]["action"]
-        # Defence in depth: never run unless policy allows it.
-        mode = (s.get("policy") or {}).get("decision")
-        approved = bool((s.get("approval") or {}).get("approved"))
-        if mode == "block" or (mode == "approve" and not approved):
-            raise RuntimeError("execute reached without a valid approval")
-        result = deps.execute(action)
+    def report(s: IncidentState) -> dict:
+        """End of a run: the diagnosis plus a RECOMMENDED fix. Nothing is executed or changed."""
+        action = (s.get("proposal") or {}).get("action") or {}
+        fix = render(action)
+        deps.notify("rca_only", {**dict(s), "fix": fix})
         return {
-            "execution": result,
-            "attempts": s.get("attempts", 0) + 1,
-            "audit": [_ev("agent", "execute", action=action["id"], ok=result.get("ok"))],
+            "status": "rca_only",
+            "fix": fix,
+            "audit": [_ev("agent", "report_rca_only", action=action.get("id"), **fix)],
         }
 
-    def verify(s: IncidentState) -> dict:
-        v = deps.check_health(dict(s))
-        update: dict[str, Any] = {"verification": v, "audit": [_ev("code", "verify", **v)]}
-        if not v.get("healthy"):  # reset per-cycle fields before a retry
-            update.update(
-                {
-                    "proposal": None,
-                    "approval": None,
-                    "policy": None,
-                    "feedback": [],
-                    "propose_attempts": 0,
-                }
-            )
-        return update
-
-    def postmortem(s: IncidentState) -> dict:
-        text = deps.write_postmortem(dict(s))
-        deps.notify("resolved", dict(s))
-        return {"postmortem": text, "status": "resolved", "audit": [_ev("agent", "postmortem")]}
-
     def escalate(s: IncidentState) -> dict:
-        if (s.get("approval") or {}).get("approved") is False:
-            reason = f"rejected: {(s.get('approval') or {}).get('reason', 'no reason given')}"
-        elif s.get("feedback"):
-            reason = f"unresolved check failures: {s['feedback']}"
-        else:
-            reason = "verification failed after max attempts"
+        reason = f"unresolved check failures: {s.get('feedback')}"
         deps.notify("escalated", dict(s))
         return {
             "status": "escalated",
@@ -176,13 +116,16 @@ def make_nodes(deps: Deps, policy: dict[str, dict[str, Any]]) -> dict[str, Any]:
         propose,
         ground_check,
         verify_claims,
-        policy_check,
         report,
-        request_approval,
-        await_approval,
-        execute,
-        verify,
-        postmortem,
         escalate,
     )
-    return {f.__name__: f for f in fns}
+
+    def timed(fn):
+        @functools.wraps(fn)
+        def run(s):
+            budget.check()
+            return fn(s)
+
+        return run
+
+    return {f.__name__: timed(f) for f in fns}

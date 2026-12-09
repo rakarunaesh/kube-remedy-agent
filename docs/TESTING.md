@@ -5,7 +5,7 @@ Three layers, selected by marker (each test is marked by the folder it lives in)
 | Layer | Folder | Needs | What it proves |
 | --- | --- | --- | --- |
 | unit | `src/tests/unit/` | nothing | tools, validation, redaction, triage, collector, gateway policy, auth (TokenReview, SPIFFE, impersonation), RCA rules, SRE reports, rendered Helm chart, doc and policy drift, contracts between components |
-| integration | `src/tests/integration/` | Postgres (`docker compose up -d db`) | API + graph + approval flow, `/ops/*` reports, CLI, MCP and executor over real HTTP with auth and audit |
+| integration | `src/tests/integration/` | Postgres (`docker compose up -d db`) | API + graph + report flow, `/ops/*` reports, CLI, MCP over real HTTP with auth and audit |
 | eval | `src/tests/evals/` | nothing | scenario files are valid, scorer agrees with a gold answer, baseline floor, safety on every scenario |
 
 ```
@@ -22,7 +22,7 @@ Named so a reviewer can find them: `test_negative_security.py` (denied tools and
 `test_injection_paths.py` (log text cannot escape the evidence block), `test_redaction_shapes.py`, `test_trace_safety.py`,
 `test_audit_is_emitted.py` (gateway decisions reach the log), `test_impersonation.py`, `test_per_request_identity.py`,
 `test_spiffe_workload.py`, `test_chart_identity.py` (hardening, NetworkPolicy, RBAC on the rendered chart), `test_governance_docs.py`
-(tool table and both policy copies must match), `test_contracts.py`. Run one with `pytest -k <name>`. Currently 582 tests pass; ruff is clean
+(tool table and both policy copies must match), `test_contracts.py`. Run one with `pytest -k <name>`. Currently 609 tests pass; ruff is clean
 and mypy reports 5 known errors.
 
 ## Known limits
@@ -33,7 +33,7 @@ and mypy reports 5 known errors.
   workload path and impersonation have only run against fakes.
 - Evals use frozen evidence. Real-cluster fault runs (Day 9-10) are separate.
 - The keyword baseline is a floor, not a target. Its rules were written after the scenarios, so its
-  score (about 90% of checks, 23 of 32 scenarios) is optimistic: judge a real model on held-out variants.
+  score (89% of checks, 28 of 39 scenarios; 10 of 14 held-out; 11 of 12 external) is optimistic: judge a real model on held-out variants.
 
 ## Adding an eval scenario
 1. Add `src/evals/scenarios/<id>.yaml` (alert, frozen redacted evidence, expected cause and rules).

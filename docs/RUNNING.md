@@ -11,7 +11,7 @@ PYTHONPATH=src uv run python -m evals.runner                       # keyword bas
 PYTHONPATH=src uv run python -m evals.runner --json out.json --min-score 0.8
 ```
 
-## Stub mode (default): the whole alert -> approval -> apply flow with fake evidence and LLM
+## Stub mode (default): the whole alert -> report flow with fake evidence and LLM
 
 ```bash
 cd src && uv run --project .. uvicorn api.main:app --port 8011
@@ -19,7 +19,7 @@ curl -XPOST localhost:8011/webhooks/alertmanager -H 'X-API-Key: change-me' \
      -H 'content-type: application/json' -d @samples/alertmanager_firing.json
 ```
 
-## Live mode: real cluster evidence + real LLM, diagnosis only (policy blocks every action)
+## Live mode: real cluster evidence + real LLM, diagnosis and a recommended fix (nothing is applied)
 
 In `.env`: `BACKEND=live`, `KUBE_CONTEXT=<your kind context>`, `LLM_MODEL=...`, `LLM_API_KEY=...`.
 The server refuses to start in live mode without `KUBE_CONTEXT`.
@@ -49,22 +49,13 @@ Auth modes: `MCP_AUTH=tokenreview` (cluster: audience-bound projected ServiceAcc
 TokenReview; also set `MCP_TOKENREVIEW_AUDIENCE`, `MCP_TOKENREVIEW_NAMESPACES`), `MCP_TOKENS=` (static, dev/tests), or neither
 (unauthenticated, dev only; a warning is printed). Without `MCP_K8S_URL` the agent uses the same tool class in-process.
 
-## Executor (the only write path)
-
-```bash
-EXECUTOR_APPROVAL_SECRET=<random> MCP_ALLOWED_NAMESPACES=boutique-lab MCP_TOKENS=<token>=kubeops-agent \
-  PYTHONPATH=src uv run python -m mcp_server.k8s.executor_server        # port 8081
-```
-One tool, `patch_service_selector`. It refuses a stale plan (live selector differs from what the agent saw), a missing or
-reused signed approval, other namespaces, and any caller except `kubeops-agent`. The agent then checks EndpointSlices and
-rolls the selector back if the Service did not recover. Start the agent with `EXECUTOR_URL`, `EXECUTOR_TOKEN` and the same
-`EXECUTOR_APPROVAL_SECRET` to enable it; without them the agent is RCA-only.
-
 ## Knowledge base and memory
 
 `src/runbooks/*.md` (front matter `categories:` maps root-cause codes to a runbook; at most two short runbooks go in the prompt).
-`USE_MEMORY=true` records an episode when an incident is resolved with a verified-healthy outcome and recalls up to two similar
-ones (same root-cause category, last 90 days) as labelled hints. A proposal must still cite live evidence.
+`USE_MEMORY=true` (the default) records a past investigation whenever a diagnosis completes without abstaining, and recalls up to two for a
+new incident: the same workload first (any cause), then the same root-cause category, last 90 days. They appear as hints marked unconfirmed,
+with the command that was recommended then. A proposal must still cite live evidence. Inspect or delete with
+`python -m core.memory_admin --list | --purge-older-than DAYS | --purge-incident ID`.
 
 ## Multi-agent pipeline
 
@@ -80,18 +71,17 @@ PYTHONPATH=src uv run python -m evals.runner --backend baseline --scenarios src/
 
 ## CLI (`kubeops`)
 
-A thin client over the API. It has no approval logic of its own: hash match, 409 on double approve and 410 on expiry are enforced by the server.
+A thin client over the API. It only reads and reports; a recommended fix is text for you to run.
 
 ```bash
-export KUBEOPS_URL=http://localhost:8000 KUBEOPS_API_KEY=<your API_KEY> KUBEOPS_APPROVER=<your name>
+export KUBEOPS_URL=http://localhost:8000 KUBEOPS_API_KEY=<your API_KEY>
 PYTHONPATH=src uv run python -m cli investigate boutique-app/<pod>       # on-demand RCA
 PYTHONPATH=src uv run python -m cli incidents
-PYTHONPATH=src uv run python -m cli show inc-0001 --audit                # causes, evidence, action_hash
-PYTHONPATH=src uv run python -m cli approve inc-0001 --hash <action_hash>
-PYTHONPATH=src uv run python -m cli reject inc-0001 --reason "..." [--guidance "..."]
+PYTHONPATH=src uv run python -m cli show inc-0001 --audit                # causes, evidence, recommended command
+PYTHONPATH=src uv run python -m cli investigate boutique-app/<pod> --logs app.log   # also investigate logs you pasted ('-' = stdin)
 ```
 
-`investigate` builds an alert-shaped incident (`alertname` defaults to `ManualInvestigation`, pick a playbook with `--alertname KubePodCrashLooping`) and runs the normal graph. In `BACKEND=live` the policy allows no actions, so the result is the ranked causes with status `rca_only`.
+`investigate` builds an alert-shaped incident (`alertname` defaults to `ManualInvestigation`, pick a playbook with `--alertname KubePodCrashLooping`) and runs the normal graph. The result is the ranked causes and a recommended command, with status `rca_only`. Nothing is applied. A run longer than `INVESTIGATION_TIMEOUT_SECONDS` (default 120) ends `failed`.
 
 
 ### Routine SRE reports (read-only)
@@ -100,7 +90,7 @@ PYTHONPATH=src uv run python -m cli reject inc-0001 --reason "..." [--guidance "
 PYTHONPATH=src uv run python -m cli scan chaos-lab              # health sweep: pods, events, quota, nodes, replicas, PDBs, missing requests/limits, certs
 PYTHONPATH=src uv run python -m cli changes chaos-lab --hours 24 # rollouts, scaling and warnings in the window
 PYTHONPATH=src uv run python -m cli stats --days 30             # incident counts, MTTR median/p90, needed-a-human, recurring and never-fixed alerts
-PYTHONPATH=src uv run python -m cli handoff --hours 12          # on-call handoff: open, awaiting approval, tried, next step
+PYTHONPATH=src uv run python -m cli handoff --hours 12          # on-call handoff: open, tried, next step
 ```
 
 `scan` and `changes` use only the read-only MCP tools; `stats` and `handoff` read the incident database. Each report lists what it could not check (for example `certs` is skipped when cert-manager is absent). The same data is at `/ops/scan`, `/ops/changes`, `/ops/stats` and `/ops/handoff`. `changes` sees only what Kubernetes keeps (ReplicaSet revisions, scaling and warning events, new StatefulSets/DaemonSets); ConfigMap edits are not visible.
@@ -128,14 +118,14 @@ In the cluster, enable it with `--set agent.tracing.enabled=true --set agent.tra
 `LANGFUSE_PUBLIC_KEY` / `LANGFUSE_SECRET_KEY` to the Secret, and allow egress to the host in
 `agent.egress.extra`. Not verified against a live Langfuse server yet.
 
-## SPIFFE identity and critical tools
+## SPIFFE identity
 
-**One switch (needs SPIRE and a ClusterSPIFFEID for the three pods, see `deploy/spire/`):**
+**One switch (needs SPIRE and a ClusterSPIFFEID for the two pods, see `deploy/spire/`):**
 
     helm upgrade kubeops deploy/helm/kubeops -n kubeops --set identity.mode=spiffe --set identity.trustDomain=kubeops.local
 
 Then each pod uses its own SPIFFE ID, not a shared ServiceAccount: the agent asks SPIRE for a token on every
-request (one audience per service), MCP and the executor have SPIRE validate it, the gateway policies are
+request (one audience per service), MCP has SPIRE validate it, the gateway policies are
 keyed by `spiffe://<trustDomain>/ns/<ns>/sa/<sa>`, and the MCP server calls Kubernetes as the caller
 (`identity.impersonate`). The IDs are created inside the cluster by SPIRE, not in a cloud console, so this is
 the same on kind and EKS (only SPIRE's node attestor differs). Status: unit-tested and rendered; not yet
@@ -143,27 +133,25 @@ deployed end to end.
 
 The details below describe the underlying pieces.
 
-The MCP server and the executor can authenticate callers by SPIFFE JWT-SVID. The identity the gateway sees is the
+The MCP server can authenticate callers by SPIFFE JWT-SVID. The identity the gateway sees is the
 full SPIFFE ID (`spiffe://example.org/ns/kubeops/sa/kubeops-agent`), and the policy file is keyed by it:
 
     MCP_AUTH=spiffe
     MCP_SPIFFE_TRUST_DOMAIN=example.org
-    MCP_SPIFFE_AUDIENCE=kubeops-executor           # the service's own name; a token minted for another audience is refused
+    MCP_SPIFFE_AUDIENCE=kubeops-mcp                # the service's own name; a token minted for another audience is refused
     MCP_SPIFFE_BUNDLE_FILE=/run/spiffe/bundle.json  # JWKS from the SPIRE trust bundle; re-read when the file changes
 
-Policy (`src/gateway/executor_policy.yaml` is the bundled example):
+Policy (`src/gateway/policy.yaml` is the bundled one):
 
-    critical_tools: [patch_service_selector]            # needs an explicit grant
     identities:
       spiffe://example.org/ns/kubeops/sa/kubeops-agent:
-        allow_critical: [patch_service_selector]        # only this ID may call it
+        allow: [get_pod, describe_pod, pod_logs]         # the read tools the agent needs
       spiffe://example.org/ns/dev/sa/*:                 # every developer ID, one path segment
-        allow: [get_pod, describe_pod]                  # read tools only; critical tools stay denied
+        allow: [get_pod, describe_pod]                  # a few read tools only
     never_allow: [get_secret, exec_in_pod, delete_resource]   # nobody, ever
 
-A developer with a perfectly valid SVID is authenticated but refused the critical tool, and that attempt is
-written to the audit log (identity, tool, args hash, `deny`) and logged as a `DENIED critical tool` warning.
+A developer with a perfectly valid SVID is authenticated but refused any tool not on their list, and that attempt is
+written to the audit log (identity, tool, args hash, `deny`).
 
-What is verified: the JWT-SVID checks and the policy rules, with locally generated keys, including a real-HTTP test of the
-executor. What is not: SPIRE has not been installed anywhere, so no real SVID has been issued, the Helm chart does not
+What is verified: the JWT-SVID checks and the policy rules, with locally generated keys, including real-HTTP tests of the MCP server. What is not: SPIRE has not been installed anywhere, so no real SVID has been issued, the Helm chart does not
 set `MCP_AUTH=spiffe`, and X.509-SVID / mutual TLS is not implemented.

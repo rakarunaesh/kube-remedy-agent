@@ -3,19 +3,18 @@ from collections.abc import Iterator
 from typing import Any
 
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Query
-from fastapi.responses import JSONResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from starlette.background import BackgroundTask
 
 from api.runtime import get_reader, get_runner, lifespan
-from api.schemas import AlertmanagerPayload, ApproveIn, InvestigateIn, RejectIn
+from api.schemas import AlertmanagerPayload, InvestigateIn
 from core import incidents as svc
 from core.config import settings
 from core.db import SessionLocal
 from core.models import AuditLog, Incident
 from core.rca import build_rca
-from core.runner import ConflictError, NotFoundError, Runner
+from core.report import summary as report_summary
+from core.runner import Runner
 from core.sre.changes import recent_changes
 from core.sre.common import ScanError
 from core.sre.handoff import load_handoff
@@ -96,6 +95,7 @@ def investigate(
             "source": "manual",
         },
         "annotations": {},
+        **({"pasted_logs": body.logs} if body.logs else {}),
     }
     inc, created = svc.open_incident(db, alert, settings.tenant_id)
     if created:
@@ -143,8 +143,6 @@ def get_incident(incident_id: str, db: Session = Depends(get_db)) -> dict[str, A
         "resolved_at": inc.resolved_at,
         "tokens_total": inc.tokens_total,
         "cost_usd": inc.cost_usd,
-        "pending_approval": inc.proposal,
-        "approval_deadline": inc.approval_deadline,
         "audit": [
             {"seq": a.seq, "ts": a.ts, "actor": a.actor, "event": a.event, "detail": a.detail}
             for a in audit
@@ -156,7 +154,7 @@ def get_incident(incident_id: str, db: Session = Depends(get_db)) -> dict[str, A
 def get_report(
     incident_id: str, db: Session = Depends(get_db), runner: Runner = Depends(get_runner)
 ) -> dict[str, Any]:
-    """What the agent concluded: ranked causes, the evidence they cite, policy verdict, proposal."""
+    """What the agent concluded: ranked causes, the evidence they cite, and a RECOMMENDED fix (never run)."""
     inc = db.get(Incident, incident_id)
     if inc is None:
         raise HTTPException(status_code=404, detail="incident not found")
@@ -171,64 +169,14 @@ def get_report(
             for e in st.get("evidence") or []
         ],
         "rca": build_rca(st).model_dump(),
-        "policy": st.get("policy"),
-        "proposal": inc.proposal,
-        "approval_deadline": inc.approval_deadline,
+        "summary": report_summary(st),
+        "recommendation": (st.get("proposal") or {}).get("action"),
+        "rationale": (st.get("proposal") or {}).get("rationale"),
+        "fix": st.get("fix") or {"commands": [], "verify": []},
         "escalation_reason": st.get("escalation_reason"),
         "tokens_total": inc.tokens_total,
         "cost_usd": inc.cost_usd,
     }
-
-
-def _claim(runner: Runner, incident_id: str) -> bool:
-    try:
-        return runner.claim_approval(incident_id)
-    except NotFoundError:
-        raise HTTPException(status_code=404, detail="incident not found") from None
-    except ConflictError as e:
-        raise HTTPException(status_code=409, detail=str(e)) from None
-
-
-@app.post(
-    "/incidents/{incident_id}/approve", status_code=202, dependencies=[Depends(require_api_key)]
-)
-def approve(
-    incident_id: str,
-    body: ApproveIn,
-    background: BackgroundTasks,
-    x_approver: str = Header(default="api"),
-    runner: Runner = Depends(get_runner),
-) -> Any:
-    expired = _claim(runner, incident_id)
-    if expired:  # a late approval is treated as a rejection; never execute on a stale request
-        decision = {"decision": "reject", "approver": "system", "reason": "approval expired"}
-        return JSONResponse(
-            status_code=410,
-            content={"detail": "approval window expired; incident escalated"},
-            background=BackgroundTask(runner.run_resume, incident_id, decision),
-        )
-    decision = {"decision": "approve", "approver": x_approver, "action_hash": body.action_hash}
-    background.add_task(runner.run_resume, incident_id, decision)
-    return {"incident": incident_id, "status": "running"}
-
-
-@app.post(
-    "/incidents/{incident_id}/reject", status_code=202, dependencies=[Depends(require_api_key)]
-)
-def reject(
-    incident_id: str,
-    body: RejectIn,
-    background: BackgroundTasks,
-    x_approver: str = Header(default="api"),
-    runner: Runner = Depends(get_runner),
-) -> dict[str, str]:
-    _claim(runner, incident_id)
-    if body.guidance:
-        decision = {"decision": "guidance", "approver": x_approver, "guidance": body.guidance}
-    else:
-        decision = {"decision": "reject", "approver": x_approver, "reason": body.reason}
-    background.add_task(runner.run_resume, incident_id, decision)
-    return {"incident": incident_id, "status": "running"}
 
 
 # ---- read-only SRE reports ---------------------------------------------------------------------------

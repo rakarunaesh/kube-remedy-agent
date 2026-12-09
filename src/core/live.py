@@ -1,18 +1,17 @@
-"""Live backend (Week 2): real cluster evidence + real LLM reasoning. Diagnosis only.
+"""Live backend: real cluster evidence + real LLM reasoning. Diagnosis and a recommended fix.
 
-execute / health check / postmortem are not built yet (Week 5), and the RCA-only policy
-guarantees the graph never reaches them.
+The agent never changes the cluster: the fix is shown as a kubectl command (rendered by code from
+validated fields) for a human to run.
 """
 
-import dataclasses
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from adapters.executor_client import Executor
 from adapters.k8s import K8sReader
 from adapters.mcp_k8s import McpK8sReader
 from core.agents import multi_agent_deps
+from core.claims import check_claims
 from core.collector import make_collect, make_collect_more
 from core.db import SessionLocal
 from core.evidence_store import EvidenceStore
@@ -21,9 +20,6 @@ from core.knowledge import MemoryStore, make_retrieve
 from core.llm import LLM, Usage
 from core.llm_nodes import llm_deps
 from core.notify import console_notify
-from core.policy import FIX_POLICY, RCA_ONLY_POLICY
-from core.postmortem import build_postmortem
-from core.remediation import make_check_health, make_execute
 from core.triage import load_playbooks, triage
 from mcp_server.k8s.tools import K8sTools, make_kubectl
 
@@ -31,14 +27,13 @@ from mcp_server.k8s.tools import K8sTools, make_kubectl
 @dataclass
 class LiveBackend:
     deps: Deps
-    policy: dict[str, dict[str, Any]]
     usage: Callable[[str], Usage]
     k8s: K8sReader | None = None  # the same read-only reader the agent investigates with
 
 
 def _not_built(what: str) -> Callable[..., Any]:
     def fn(*_: Any) -> Any:
-        raise NotImplementedError(f"{what} is not built yet (Week 5); policy should block this")
+        raise NotImplementedError(f"{what} is replaced by the LLM-backed step")
 
     return fn
 
@@ -50,7 +45,6 @@ def build_live(
     mcp_url: str | None = None,
     mcp_token: "str | Callable[[], str | None] | None" = None,
     mcp_timeout: float = 30.0,
-    executor: Executor | None = None,
     use_memory: bool = False,
     pipeline: str = "single",
 ) -> LiveBackend:
@@ -75,25 +69,11 @@ def build_live(
             playbook_runbooks={n: pb.runbook for n, pb in playbooks.items()},
         ),
         propose=_not_built("propose"),
-        verify_claims=lambda s: [],
+        verify_claims=check_claims,
         notify=console_notify,
-        execute=_not_built("execute"),
-        check_health=_not_built("check_health"),
-        write_postmortem=build_postmortem,
     )
     store = EvidenceStore(SessionLocal)
-
-    def finish(deps: Deps, policy: dict[str, dict[str, Any]]) -> LiveBackend:
-        if pipeline == "multi":
-            deps = multi_agent_deps(llm, deps, make_collect_more(k8s, store))
-        return LiveBackend(deps, policy, llm.usage, k8s)
-
-    if executor is None:
-        return finish(llm_deps(llm, base), RCA_ONLY_POLICY)
-    record: dict[str, Any] = {}
-    base = dataclasses.replace(
-        base,
-        execute=make_execute(k8s, executor, record),
-        check_health=make_check_health(k8s, executor, record),
-    )
-    return finish(llm_deps(llm, base), FIX_POLICY)
+    deps = llm_deps(llm, base)
+    if pipeline == "multi":
+        deps = multi_agent_deps(llm, deps, make_collect_more(k8s, store))
+    return LiveBackend(deps, llm.usage, k8s)

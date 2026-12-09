@@ -56,7 +56,7 @@ def test_an_empty_configured_key_is_never_accepted(monkeypatch):
     monkeypatch.setattr(settings, "api_key", "")
     for provided in ("", "anything"):
         with pytest.raises(HTTPException) as e:
-            require_api_key(provided)
+            require_api_key(provided, "")
         assert e.value.status_code == 401
     client = TestClient(app)
     for r in api_routes():

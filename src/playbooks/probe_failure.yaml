@@ -2,5 +2,5 @@ name: probe_failure
 description: Pod is running but not Ready (readiness/liveness probe failing)
 match:
   alertnames: [PodNotReadyFast, KubePodNotReady]
-collect: [owner, pod, describe, events, previous_logs]
+collect: [owner, pod, describe, events, previous_logs, log_signals]
 runbook: probe_failure.md

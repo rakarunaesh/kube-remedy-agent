@@ -77,6 +77,7 @@ DEFAULT_CAPS: dict[str, tuple[int, str]] = {
     "pod": (300, "head"),
     "top": (100, "head"),
     "text": (300, "head"),
+    "signals": (350, "head"),
 }
 
 

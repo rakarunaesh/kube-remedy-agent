@@ -2,7 +2,7 @@
 
 from datetime import UTC, datetime, timedelta
 
-from cli.reports import render_changes, render_handoff, render_scan, render_stats
+from cli.reports import render_stats
 from core.sre.handoff import build_handoff, tried
 from core.sre.stats import incident_stats
 
@@ -32,8 +32,6 @@ def row(
         "resolved_at": created + timedelta(minutes=mins_to_fix) if status == "resolved" else None,
         "cost_usd": 0.02,
         "tokens": 2400,
-        "proposal": None,
-        "approval_deadline": None,
         **kw,
     }
 
@@ -47,12 +45,12 @@ def test_stats_counts_time_to_resolve_and_human_involvement():
     s = incident_stats(rows, 7)
     assert s["total"] == 5 and s["resolved"] == 3 and s["by_status"]["escalated"] == 1
     assert s["time_to_resolve_minutes"] == {"n": 3, "median": 15.0, "p90": 60.0}
-    assert s["needed_a_human"] == 2 and s["needed_a_human_pct"] == 40
+    assert s["needed_a_human"] == 1 and s["needed_a_human_pct"] == 20
     assert s["cost_usd"] == 0.1
 
 
 def test_open_incidents_do_not_count_toward_time_to_resolve():
-    s = incident_stats([row(1, "awaiting_approval"), row(2, "running")], 7)
+    s = incident_stats([row(1, "rca_only"), row(2, "running")], 7)
     assert s["time_to_resolve_minutes"] == {"n": 0, "median": None, "p90": None}
 
 
@@ -83,30 +81,19 @@ def test_tried_summarises_the_audit_trail_in_order():
         {"event": "triage", "detail": {"playbook": "service_no_endpoints"}},
         {"event": "collect", "detail": {"n": 6}},  # not meaningful to a person
         {"event": "propose", "detail": {"action": "patch_service_selector"}},
-        {"event": "policy_check", "detail": {"decision": "allow_with_approval"}},
-        {"event": "guidance", "detail": {"text": "use app=web not app=wbe"}},
-        {"event": "execute", "detail": {"action": "patch_service_selector", "ok": True}},
-        {"event": "verify", "detail": {"healthy": False, "detail": "no ready endpoints"}},
-        {"event": "escalate", "detail": {"reason": "verification failed"}},
+        {"event": "escalate", "detail": {"reason": "checks failed"}},
     ]
     assert tried(audit) == [
         "triaged to playbook service_no_endpoints",
-        "proposed patch_service_selector",
-        "policy: allow_with_approval",
-        "human guidance: use app=web not app=wbe",
-        "executed patch_service_selector (ok)",
-        "verification failed: no ready endpoints",
-        "escalated: verification failed",
+        "recommended patch_service_selector",
+        "escalated: checks failed",
     ]
 
 
 def test_handoff_lists_unfinished_incidents_most_urgent_first_with_next_steps():
-    deadline = NOW + timedelta(minutes=20)
-    proposal = {"proposal": {"action": {"id": "patch_service_selector"}}}
     open_rows = [
         row(1, "rca_only", age_min=300),
         row(2, "escalated", age_min=100),
-        row(3, "awaiting_approval", age_min=30, proposal=proposal, approval_deadline=deadline),
         row(4, "running", age_min=2),
     ]
     h = build_handoff(
@@ -116,44 +103,7 @@ def test_handoff_lists_unfinished_incidents_most_urgent_first_with_next_steps():
         24,
         NOW,
     )
-    assert [i["status"] for i in h["open"]] == [
-        "awaiting_approval",
-        "escalated",
-        "rca_only",
-        "running",
-    ]
-    first = h["open"][0]
-    assert first["waiting_for"].startswith("approval of patch_service_selector by 2026-12-07T12:20")
-    assert "kubeops show inc-0003" in first["next_step"]
-    assert h["open"][1]["tried"] == ["escalated: unsafe"]
+    assert [i["status"] for i in h["open"]] == ["escalated", "rca_only", "running"]
+    assert "kubeops show inc-0001" in h["open"][1]["next_step"]
+    assert h["open"][0]["tried"] == ["escalated: unsafe"]
     assert [r["id"] for r in h["resolved_in_window"]] == ["inc-0009"]
-
-
-def test_an_empty_handoff_says_so():
-    h = build_handoff([], {}, [], 24, NOW)
-    assert "No unfinished incidents." in render_handoff(h)
-
-
-# ---- rendering -----------------------------------------------------------------------------------
-def test_renderers_produce_readable_text_for_each_report():
-    scan_rep = {
-        "namespace": "shop",
-        "checked": ["pods"],
-        "skipped": [{"check": "certs", "reason": "cert-manager is not installed"}],
-        "counts": {"high": 1, "medium": 0, "low": 0},
-        "healthy": False,
-        "findings": [
-            {
-                "severity": "high",
-                "check": "pods",
-                "resource": "Pod oom",
-                "problem": "CrashLoopBackOff",
-                "detail": "114 restarts",
-            }
-        ],
-    }
-    out = render_scan(scan_rep)
-    assert "needs attention" in out and "[HIGH  ] Pod oom: CrashLoopBackOff" in out
-    assert "114 restarts" in out and "cert-manager is not installed" in out
-    chg = {"namespace": "shop", "hours": 24, "changes": [], "skipped": [], "limits": ["a", "b"]}
-    assert "nothing recorded" in render_changes(chg) and "Limits: a; b" in render_changes(chg)

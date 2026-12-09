@@ -1,0 +1,6 @@
+name: cpu_throttling
+description: Container is CPU throttled against its limit (latency without crashes)
+match:
+  alertnames: [CPUThrottlingHigh]
+collect: [owner, pod, describe, top, events]
+runbook: cpu_throttling.md

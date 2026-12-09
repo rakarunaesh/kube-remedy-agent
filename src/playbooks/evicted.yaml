@@ -1,0 +1,6 @@
+name: evicted
+description: Pod was evicted (usually node pressure)
+match:
+  alertnames: [KubePodEvicted]
+collect: [owner, pod, describe, events, nodes]
+runbook: node_pressure.md

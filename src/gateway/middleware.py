@@ -34,10 +34,6 @@ def guard(fn: Callable[..., str], policy: Policy | None, sink: audit.AuditSink) 
             d = policy.decide(identity, name)
             sink.write(audit.record(identity, name, bound, d.allowed, d.reason, rid))
             if not d.allowed:
-                if policy.is_critical(name):
-                    log.warning(
-                        "DENIED critical tool %s for identity %s: %s", name, identity, d.reason
-                    )
                 return error("denied", d.reason)
         else:
             sink.write(audit.record(identity, name, bound, True, "no policy configured", rid))

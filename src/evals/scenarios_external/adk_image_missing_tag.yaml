@@ -1,0 +1,34 @@
+name: adk_image_missing_tag
+origin: adk-case
+description: 'Reference case: image tag does not exist in the registry.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: KubePodImagePullBackOff
+    namespace: production
+    pod: checkout-web-84f7b6487-k2m9p
+evidence:
+- id: ev-1
+  source: events
+  summary: 'Normal   Scheduled  4m ago  default-scheduler  Successfully assigned production/checkout-web-84f7b6487-k2m9p
+    to gke-node-pool-1
+
+    Normal   Pulling    4m ago  kubelet            Pulling image "gcr.io/my-company-org/checkout-service:v3.1.0-release"
+
+    Warning  Failed     3m ago  kubelet            Failed to pull image "gcr.io/my-company-org/checkout-service:v3.1.0-release":
+    rpc error: code = NotFound desc = failed to pull and unpack image: manifest unknown
+
+    Warning  Failed     3m ago  kubelet            Error: ErrImagePull
+
+    Normal   BackOff    2m ago  kubelet            Back-off pulling image "gcr.io/my-company-org/checkout-service:v3.1.0-release"
+
+    Warning  Failed     2m ago  kubelet            Error: ImagePullBackOff'
+expect:
+  cause_category: image_pull
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

@@ -1,11 +1,7 @@
-"""LangGraph workflow:
+"""LangGraph workflow (diagnosis and a recommended fix; the agent never changes the cluster):
 
-triage -> collect -> reason -> diagnose (multi-agent only) -> retrieve -> propose -> ground_check -> verify_claims -> policy_check
-   policy: block   -> report (RCA only)
-           approve -> request_approval -> await_approval (INTERRUPT)
-                      -> execute | propose (human guidance, capped) | escalate
-           auto    -> execute
-execute -> verify -> postmortem | collect (retry, capped) | escalate
+triage -> collect -> reason -> diagnose (multi-agent only) -> retrieve -> propose -> ground_check
+       -> verify_claims -> report
 Failed checks loop back to propose (capped), then escalate.
 """
 
@@ -17,18 +13,15 @@ from langgraph.graph import END, START, StateGraph
 from core.graph.deps import Deps
 from core.graph.nodes import make_nodes
 from core.graph.state import IncidentState
-from core.policy import DEFAULT_POLICY
 
 
 def build_graph(
     deps: Deps,
     checkpointer: BaseCheckpointSaver | None = None,
     *,
-    policy: dict[str, dict[str, Any]] | None = None,
-    max_attempts: int = 2,
     max_propose: int = 2,
 ):
-    n = make_nodes(deps, policy or DEFAULT_POLICY)
+    n = make_nodes(deps)
     g = StateGraph(IncidentState)
     for name, fn in n.items():
         g.add_node(name, fn)
@@ -41,24 +34,6 @@ def build_graph(
 
         return route
 
-    def after_policy(s: IncidentState) -> str:
-        return {"block": "report", "approve": "request_approval", "auto": "execute"}[
-            s["policy"]["decision"]
-        ]
-
-    def after_approval(s: IncidentState) -> str:
-        if (s.get("approval") or {}).get("approved"):
-            return "execute"
-        # Human gave guidance instead of approving: re-plan (capped), otherwise escalate.
-        if s.get("feedback") and s.get("propose_attempts", 0) < max_propose:
-            return "propose"
-        return "escalate"
-
-    def after_verify(s: IncidentState) -> str:
-        if (s.get("verification") or {}).get("healthy"):
-            return "postmortem"
-        return "collect" if s.get("attempts", 0) < max_attempts else "escalate"
-
     g.add_edge(START, "triage")
     g.add_edge("triage", "collect")
     g.add_edge("collect", "reason")
@@ -70,14 +45,9 @@ def build_graph(
         "ground_check", after_check("verify_claims"), ["verify_claims", "propose", "escalate"]
     )
     g.add_conditional_edges(
-        "verify_claims", after_check("policy_check"), ["policy_check", "propose", "escalate"]
+        "verify_claims", after_check("report"), ["report", "propose", "escalate"]
     )
-    g.add_conditional_edges("policy_check", after_policy, ["report", "request_approval", "execute"])
-    g.add_edge("request_approval", "await_approval")
-    g.add_conditional_edges("await_approval", after_approval, ["execute", "propose", "escalate"])
-    g.add_edge("execute", "verify")
-    g.add_conditional_edges("verify", after_verify, ["postmortem", "collect", "escalate"])
-    for terminal in ("report", "postmortem", "escalate"):
+    for terminal in ("report", "escalate"):
         g.add_edge(terminal, END)
     return g.compile(checkpointer=checkpointer)
 
@@ -91,7 +61,6 @@ def initial_state(
         "tenant_id": tenant_id,
         "alert": alert,
         "environment": labels.get("env", "prod"),
-        "attempts": 0,
         "propose_attempts": 0,
         "feedback": [],
         "tokens_used": 0,
