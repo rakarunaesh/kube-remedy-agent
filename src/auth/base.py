@@ -22,7 +22,7 @@ class StaticTokenAuth:
 
     @classmethod
     def from_env_string(cls, raw: str) -> "StaticTokenAuth":
-        """`tokenA=kubeops-agent,tokenB=kubeops-executor`"""
+        """`tokenA=kubeops-agent,tokenB=kubeops-mcp`"""
         pairs = [p.split("=", 1) for p in raw.split(",") if "=" in p]
         return cls({t.strip(): who.strip() for t, who in pairs})
 

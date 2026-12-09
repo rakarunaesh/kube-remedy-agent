@@ -47,16 +47,16 @@ def test_every_protected_route_refuses_a_missing_or_wrong_key(header):
     for r in api_routes():
         for method in r.methods - {"HEAD", "OPTIONS"}:
             resp = client.request(method, concrete(r.path), headers=headers, json={})
-            assert resp.status_code == 401, (
-                f"{method} {r.path} with key {header!r}: {resp.status_code}"
-            )
+            assert (
+                resp.status_code == 401
+            ), f"{method} {r.path} with key {header!r}: {resp.status_code}"
 
 
 def test_an_empty_configured_key_is_never_accepted(monkeypatch):
     monkeypatch.setattr(settings, "api_key", "")
     for provided in ("", "anything"):
         with pytest.raises(HTTPException) as e:
-            require_api_key(provided)
+            require_api_key(provided, "")
         assert e.value.status_code == 401
     client = TestClient(app)
     for r in api_routes():

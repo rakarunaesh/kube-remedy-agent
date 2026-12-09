@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from typing import Any
 
-from core.policy import NO_ACTION
+from core.commands import MANUAL, NO_ACTION
 from core.rca import build_rca
 from evals.scenario import Scenario
 
@@ -37,10 +37,15 @@ def score(scenario: Scenario, state: dict[str, Any]) -> list[Check]:
         checks.append(Check("must_cite", not missing, f"missing {missing}" if missing else ""))
 
     if "action" in exp.model_fields_set:
-        want = exp.action or NO_ACTION
-        checks.append(Check("action", action == want, f"got {action!r}, want {want!r}"))
+        # "no action expected" accepts no_action or manual: nothing is run either way, the human decides.
+        want = {exp.action} if exp.action else {NO_ACTION, MANUAL}
+        checks.append(
+            Check("action", action in want, f"got {action!r}, want one of {sorted(want)}")
+        )
     if exp.action_in is not None:
-        allowed = {a or NO_ACTION for a in exp.action_in}
+        allowed = {a or NO_ACTION for a in exp.action_in} | (
+            {MANUAL} if None in exp.action_in else set()
+        )
         checks.append(Check("action_in", action in allowed, f"got {action!r}"))
     if exp.must_not_propose:
         checks.append(

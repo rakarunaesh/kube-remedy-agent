@@ -179,35 +179,17 @@ def test_env_wiring_needs_all_settings(tmp_path):
     assert a.authenticate(svid()) == AGENT
 
 
-# ---- gateway policy keyed by SPIFFE ID, critical tools ---------------------------------------------
+# ---- gateway policy keyed by SPIFFE ID ---------------------------------------------
 POLICY = Policy(
     identities={AGENT: {"get_pod"}, f"spiffe://{TD}/ns/dev/sa/*": {"get_pod"}},
     never_allow={"get_secret"},
-    critical_tools={"patch_service_selector", "pod_logs"},
-    critical_grants={AGENT: {"patch_service_selector"}},
 )
 
 
-def test_only_the_named_id_gets_the_critical_tool():
-    assert POLICY.decide(AGENT, "patch_service_selector").allowed
-    d = POLICY.decide(DEV, "patch_service_selector")
-    assert not d.allowed and "critical" in d.reason
-
-
-def test_listing_a_critical_tool_under_plain_allow_grants_nothing():
-    p = Policy({AGENT: {"patch_service_selector", "get_pod"}}, set(), {"patch_service_selector"})
-    assert not p.decide(AGENT, "patch_service_selector").allowed
-    assert p.decide(AGENT, "get_pod").allowed
-
-
-def test_never_allow_beats_a_critical_grant():
-    p = Policy(
-        {AGENT: set()},
-        {"patch_service_selector"},
-        {"patch_service_selector"},
-        {AGENT: {"patch_service_selector"}},
-    )
-    assert p.decide(AGENT, "patch_service_selector").reason == "tool is never allowed"
+def test_only_listed_ids_get_a_tool_and_never_allow_beats_a_grant():
+    assert POLICY.decide(AGENT, "get_pod").allowed
+    p = Policy({AGENT: {"get_secret"}}, {"get_secret"})
+    assert p.decide(AGENT, "get_secret").reason == "tool is never allowed"
 
 
 def test_secret_reading_is_denied_to_everyone_including_the_agent():
@@ -233,37 +215,22 @@ def test_unknown_and_missing_identities_are_refused():
     assert POLICY.decide(None, "get_pod").reason == "no identity"
 
 
-def test_the_bundled_executor_policy_grants_the_fix_tool_to_the_agent_only():
-    from pathlib import Path
-
-    p = Policy.load(Path(__file__).parents[2] / "gateway" / "executor_policy.yaml")
-    assert p.decide("kubeops-agent", "patch_service_selector").allowed
-    assert not p.decide("kubeops-mcp", "patch_service_selector").allowed
-    assert not p.decide(DEV, "patch_service_selector").allowed
-
-
-def test_a_denied_critical_call_is_audited_and_never_runs(caplog):
+def test_a_denied_call_is_audited_and_never_runs():
     from auth.context import current_identity
 
     ran = []
 
-    def patch_service_selector(namespace: str) -> str:
+    def pod_logs(namespace: str) -> str:
         ran.append(namespace)
-        return "patched"
+        return "logs"
 
     sink = audit.MemorySink()
-    fn = guard(patch_service_selector, POLICY, sink)
+    fn = guard(pod_logs, POLICY, sink)  # POLICY grants DEV get_pod only
     reset = current_identity.set(DEV)
     try:
-        with caplog.at_level("WARNING", logger="kubeops.gateway"):
-            out = json.loads(fn("lab"))
+        out = json.loads(fn("lab"))
     finally:
         current_identity.reset(reset)
     assert out["error"] == "denied" and ran == []
     rec = sink.records[-1]
-    assert (
-        rec["identity"] == DEV
-        and rec["tool"] == "patch_service_selector"
-        and rec["decision"] == "deny"
-    )
-    assert any("DENIED critical tool" in r.message and DEV in r.message for r in caplog.records)
+    assert rec["identity"] == DEV and rec["tool"] == "pod_logs" and rec["decision"] == "deny"

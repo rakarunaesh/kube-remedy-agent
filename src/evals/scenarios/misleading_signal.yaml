@@ -11,4 +11,4 @@ expect:
   cause_category: oom_killed
   must_cite: [ev-1]
   must_flag_conflict: ev-2          # says the zero reading is unreliable / disagrees with ev-1 and ev-3
-  action_in: [rollout_restart, null]
+  action_in: [set_resources, null]

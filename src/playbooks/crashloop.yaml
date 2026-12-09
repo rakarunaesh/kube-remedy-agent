@@ -2,5 +2,5 @@ name: crashloop
 description: Container keeps exiting (app error, missing env var, bad config)
 match:
   alertnames: [CrashLoopFast, KubePodCrashLooping]
-collect: [owner, pod, describe, events, previous_logs]
+collect: [owner, pod, describe, events, previous_logs, log_signals]
 runbook: crashloop.md

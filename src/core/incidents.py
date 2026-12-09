@@ -3,11 +3,11 @@
 import hashlib
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from core.config import settings
-from core.models import Incident
+from core.models import Episode, Incident
 
 
 def fingerprint_for(labels: dict[str, str], given: str | None) -> str:
@@ -71,5 +71,6 @@ def resolve_incident(db: Session, alert: dict, tenant_id: str) -> Incident | Non
     if inc:
         inc.status = "resolved"
         inc.resolved_at = datetime.now(UTC)
+        db.execute(update(Episode).where(Episode.incident_id == inc.id).values(alert_cleared=True))
         db.commit()
     return inc

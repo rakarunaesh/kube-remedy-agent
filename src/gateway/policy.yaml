@@ -2,7 +2,7 @@
 # Identities are names (static token, ServiceAccount) or SPIFFE IDs when MCP_AUTH=spiffe, for example:
 #   spiffe://example.org/ns/kubeops/sa/kubeops-agent:   (same allow list as kubeops-agent below)
 #   spiffe://example.org/ns/dev/sa/*:                    developers: a few read tools only
-# `critical_tools` need an explicit `allow_critical` grant; `never_allow` beats everything.
+# `never_allow` beats everything. There are no write tools.
 identities:
   kubeops-agent:
     allow:
@@ -39,8 +39,6 @@ identities:
       - get_daemonset
       - get_cronjob
       - list_workloads
-  kubeops-executor:
-    allow: []        # the single fix tool is added on Day 16-17
 never_allow:         # refused for every identity, even if listed above
   - get_secret
   - exec_in_pod

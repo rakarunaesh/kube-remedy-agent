@@ -15,7 +15,8 @@ from mcp_server.k8s.server import TOOL_NAMES
 
 GATEWAY = Path(__file__).parents[2] / "gateway"
 READ_POLICY = GATEWAY / "policy.yaml"
-EXEC_POLICY = GATEWAY / "executor_policy.yaml"
+HELM = Path(__file__).parents[3] / "deploy" / "helm" / "kubeops"
+SRC = Path(__file__).parents[2]
 
 DANGEROUS = ["get_secret", "list_secrets", "exec_in_pod", "delete_resource"]
 WRITE_WORDS = re.compile(
@@ -29,7 +30,7 @@ def identities(path):
     return [*cfg["identities"], "somebody-unlisted", SPIFFE_DEV, None]
 
 
-@pytest.mark.parametrize("path", [READ_POLICY, EXEC_POLICY], ids=["read", "executor"])
+@pytest.mark.parametrize("path", [READ_POLICY], ids=["read"])
 @pytest.mark.parametrize("tool", DANGEROUS)
 def test_secret_exec_and_delete_are_denied_to_every_identity(path, tool):
     p = Policy.load(path)
@@ -52,9 +53,9 @@ def test_the_read_policy_grants_no_write_shaped_tool_and_no_critical_grant():
     for who, grants in cfg["identities"].items():
         allow = (grants or {}).get("allow") or []
         assert not [t for t in allow if WRITE_WORDS.search(t)], f"{who} can call a write tool"
-        assert not (grants or {}).get("allow_critical"), (
-            f"{who} has a critical grant on the read server"
-        )
+        assert not (grants or {}).get(
+            "allow_critical"
+        ), f"{who} has a critical grant on the read server"
 
 
 def test_every_allowed_read_tool_actually_exists():
@@ -64,28 +65,45 @@ def test_every_allowed_read_tool_actually_exists():
         assert not unknown, f"{who} is allowed tools that do not exist: {unknown}"
 
 
-def test_only_the_agent_may_call_the_one_write_tool():
-    p = Policy.load(EXEC_POLICY)
-    assert p.is_critical("patch_service_selector")
-    assert p.decide("kubeops-agent", "patch_service_selector").allowed
-    for who in ("kubeops-mcp", "kubeops-executor", "somebody-unlisted", SPIFFE_DEV, None):
-        assert not p.decide(who, "patch_service_selector").allowed, who
+def test_no_identity_can_reach_a_write_because_there_is_no_write_tool():
+    p = Policy.load(READ_POLICY)
+    for who in (
+        "kubeops-agent",
+        "kubeops-mcp",
+        "kubeops-executor",
+        "somebody-unlisted",
+        SPIFFE_DEV,
+        None,
+    ):
+        for tool in ("patch_service_selector", "rollout_restart", "scale", "apply"):
+            assert not p.decide(who, tool).allowed, (who, tool)
 
 
-def test_the_executor_policy_lists_no_other_tool():
-    cfg = yaml.safe_load(EXEC_POLICY.read_text())
-    granted = {
-        t
-        for g in cfg["identities"].values()
-        for key in ("allow", "allow_critical")
-        for t in (g or {}).get(key) or []
-    }
-    assert granted == {"patch_service_selector"}
+def test_no_rbac_rule_in_the_chart_or_manifests_grants_a_write_verb():
+    """The agent only recommends; a human runs every command. Nothing we deploy may write to the cluster.
+
+    The one allowed `create` is TokenReview (checking who is calling) and `impersonate` is only on the
+    listed identities; neither changes a workload.
+    """
+    allowed = {"get", "list", "watch", "create", "impersonate"}
+    files = [*HELM.glob("templates/rbac*.yaml"), *(HELM.parents[1] / "k8s").glob("*rbac*.yaml")]
+    assert files
+    for f in files:
+        text = f.read_text()
+        for verbs in re.findall(r"verbs:\s*\[([^\]]*)\]", text):
+            got = {v.strip().strip("\"'") for v in verbs.split(",") if v.strip()}
+            assert got <= allowed, f"{f.name}: write verbs {got - allowed}"
+        for m in re.finditer(r"verbs: \[\"create\"\]", text):
+            ctx = text[max(0, m.start() - 160) : m.start()]
+            assert "tokenreviews" in ctx, f"{f.name}: `create` on something other than tokenreviews"
 
 
-def test_the_agent_can_use_no_tool_the_executor_does_not_offer_for_writes():
-    # the only action ids the planner may propose and policy may allow is the selector patch
-    from core.policy import FIX_POLICY
-
-    allowed = {a for env in FIX_POLICY.values() for a in env.get("allowed_actions", [])}
-    assert allowed == {"patch_service_selector"}
+def test_no_source_file_runs_a_kubectl_write_verb():
+    """Code may only spell kubectl read verbs; `core/commands.py` renders TEXT for a human, never runs it."""
+    write = re.compile(
+        r"""["'](apply|patch|delete|replace|scale|rollout|set|edit|create|drain|cordon|exec)["']"""
+    )
+    for f in (SRC / "adapters").rglob("*.py"):
+        assert not write.search(f.read_text()), f"{f} spells a kubectl write verb"
+    text = (SRC / "mcp_server" / "k8s" / "tools.py").read_text()
+    assert not write.search(text)

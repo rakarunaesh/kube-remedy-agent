@@ -31,7 +31,8 @@ def main(argv: list[str] | None = None) -> int:
             rows = db.scalars(select(Episode).order_by(Episode.created_at.desc())).all()
         for e in rows:
             print(
-                f"{e.incident_id}  {e.created_at:%Y-%m-%d}  {e.root_cause:<28} {e.fix_action or '-'}"
+                f"{e.incident_id}  {e.created_at:%Y-%m-%d}  {e.root_cause:<28} {e.workload or '-':<20} "
+                f"{e.fix_action or '-'}{'  (alert cleared)' if e.alert_cleared else ''}"
             )
         print(f"{len(rows)} episode(s)")
     if args.purge_older_than is not None or args.purge_incident:

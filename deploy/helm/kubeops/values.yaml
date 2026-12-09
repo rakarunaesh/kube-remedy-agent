@@ -1,11 +1,11 @@
-# One release per namespace: Service and ServiceAccount names are fixed (kubeops-agent, kubeops-mcp, kubeops-executor).
+# One release per namespace: Service and ServiceAccount names are fixed (kubeops-agent, kubeops-mcp).
 
 image:
   agent:
     repository: ghcr.io/example/kubeops-agent   # built from Dockerfile.agent
     tag: ""                                      # defaults to .Chart.AppVersion
   mcp:
-    repository: ghcr.io/example/kubeops-mcp      # built from Dockerfile.mcp (also runs the executor)
+    repository: ghcr.io/example/kubeops-mcp      # built from Dockerfile.mcp
     tag: ""
   pullPolicy: IfNotPresent
 imagePullSecrets: []
@@ -27,15 +27,15 @@ identity:
     users: []
 
 lab:
-  # Namespaces the MCP server may read and the executor may patch Services in.
+  # Namespaces the MCP server may read.
   namespaces:
     - boutique-lab
-  # Namespaces the MCP server may READ only (no executor Role, so nothing can be patched there).
-  # Use for platform namespaces you want diagnosed but never changed, e.g. [kube-system].
+  # Namespaces the MCP server may READ only .
+  # Use for platform namespaces, e.g. [kube-system]. (The agent has no write permission anywhere.)
   readOnlyNamespaces: [kube-system]
 
 # Secret holding agent credentials. The chart never creates it.
-# Keys: LLM_API_KEY, DATABASE_URL, API_KEY (approver key); MCP_K8S_TOKEN is optional
+# Keys: LLM_API_KEY, DATABASE_URL, API_KEY (key for the agent API); MCP_K8S_TOKEN is optional
 # (the projected token file is the normal credential).
 secrets:
   existingSecret: kubeops-agent-secrets
@@ -73,17 +73,6 @@ mcp:
     requests: {cpu: 50m, memory: 128Mi}
     limits: {cpu: 500m, memory: 384Mi}
   # TCP ports the pod may use to reach the kube-apiserver (kubectl and TokenReview).
-  apiServerPorts: [443, 6443]
-
-executor:
-  enabled: false
-  replicas: 1
-  # Same image as mcp, different module.
-  command: ["python", "-m", "mcp_server.k8s.executor_server"]
-  extraEnv: []
-  resources:
-    requests: {cpu: 25m, memory: 96Mi}
-    limits: {cpu: 250m, memory: 256Mi}
   apiServerPorts: [443, 6443]
 
 # Rendered to the ConfigMap mounted at MCP_POLICY_FILE. Deny by default; never_allow wins.
@@ -124,8 +113,6 @@ policy:
         - get_daemonset
         - get_cronjob
         - list_workloads
-    kubeops-executor:
-      allow: []
   never_allow:
     - get_secret
     - exec_in_pod

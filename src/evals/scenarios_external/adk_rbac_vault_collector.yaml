@@ -1,0 +1,31 @@
+name: adk_rbac_vault_collector
+origin: adk-case
+description: 'Reference case: ServiceAccount may not get secrets.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: KubePodCrashLooping
+    namespace: default
+    pod: vault-collector-6d8b745f99-x7lnp
+evidence:
+- id: ev-1
+  source: previous_logs
+  summary: '2026-09-22T11:20:00.100Z [INFO] vault-agent - Initializing secrets sync sidecar
+
+    2026-09-22T11:20:02.340Z [INFO] vault-agent - Authenticated with Kubernetes token for serviceaccount default/vault-collector
+
+    2026-09-22T11:20:03.950Z [ERROR] vault-agent - Failed to synchronize API secrets from namespace default
+
+    2026-09-22T11:20:03.951Z [ERROR] vault-agent - User "system:serviceaccount:default:vault-collector" cannot get
+    resource "secrets" in API group "" in the namespace "default": 403 Forbidden
+
+    2026-09-22T11:20:04.100Z [FATAL] vault-agent - Authorization failure is fatal. Exiting with status 1.'
+expect:
+  cause_category: rbac_forbidden
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

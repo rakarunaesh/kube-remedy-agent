@@ -42,15 +42,6 @@ spec:
             {{- else }}
             - {name: MCP_K8S_TOKEN_FILE, value: /var/run/secrets/kubeops/mcp/token}
             {{- end }}
-            {{- if .Values.executor.enabled }}
-            - {name: EXECUTOR_URL, value: "http://kubeops-executor.{{ .Release.Namespace }}.svc:8081/mcp"}
-            {{- if ne .Values.identity.mode "spiffe" }}
-            - {name: EXECUTOR_TOKEN_FILE, value: /var/run/secrets/kubeops/executor/token}
-            {{- end }}
-            - name: EXECUTOR_APPROVAL_SECRET
-              valueFrom:
-                secretKeyRef: {name: {{ .Values.secrets.existingSecret }}, key: EXECUTOR_APPROVAL_SECRET}
-            {{- end }}
             {{- range $k := list "LLM_API_KEY" "DATABASE_URL" "API_KEY" }}
             - name: {{ $k }}
               valueFrom:
@@ -86,7 +77,6 @@ spec:
             {{- include "kubeops.spiffeMount" . | nindent 12 }}
             {{- else }}
             - {name: mcp-token, mountPath: /var/run/secrets/kubeops/mcp, readOnly: true}
-            - {name: executor-token, mountPath: /var/run/secrets/kubeops/executor, readOnly: true}
             {{- end }}
       volumes:
         - name: tmp
@@ -98,10 +88,6 @@ spec:
           projected:
             sources:
               - serviceAccountToken: {audience: kubeops-mcp, expirationSeconds: 3600, path: token}
-        - name: executor-token
-          projected:
-            sources:
-              - serviceAccountToken: {audience: kubeops-executor, expirationSeconds: 3600, path: token}
         {{- end }}
 ---
 apiVersion: v1

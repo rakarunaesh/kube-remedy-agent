@@ -39,7 +39,7 @@ spec:
         fsGroup: 999   # the postgres user in the image; lets it write to the volume
       containers:
         - name: postgres
-          image: pgvector/pgvector:pg16
+          image: postgres:16
           ports:
             - {name: pg, containerPort: 5432}
           envFrom:

@@ -19,16 +19,14 @@ class IncidentState(TypedDict, total=False):
     evidence: list[dict[str, Any]]  # {id, source, summary}
     causes: list[dict[str, Any]]  # {cause, category, confidence, evidence_refs, conflicts?}
     citations: list[dict[str, Any]]  # retrieved runbook chunks {id, text}
-    proposal: dict[str, Any] | None  # {action:{id,params,risk,rollback}, citations:[ids]}
+    proposal: (
+        dict[str, Any] | None
+    )  # RECOMMENDED fix {action:{id,params,risk,rollback}, citations:[ids]}
+    unsupported_claims: list[str] | None  # facts in the cause that no cited evidence contains
+    fix: dict[str, Any] | None  # rendered by code: {commands:[...], verify:[...]}; never executed
     feedback: list[str]  # problems from checks, sent back to propose
     propose_attempts: int
-    policy: dict[str, str] | None  # {decision, reason}
-    approval: dict[str, Any] | None  # {decision, approver, reason, action_hash}
-    execution: dict[str, Any] | None
-    verification: dict[str, Any] | None
-    attempts: int  # execute/verify cycles used
     tokens_used: int
     status: str
     escalation_reason: str | None
-    postmortem: str | None
     audit: Annotated[list[dict[str, Any]], operator.add]  # append-only

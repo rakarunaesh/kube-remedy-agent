@@ -12,7 +12,7 @@ def api(client: TestClient):
             method,
             path,
             json=body,
-            headers={"X-API-Key": settings.api_key, "X-Approver": "tester"},
+            headers={"X-API-Key": settings.api_key},
         )
         return r.status_code, r.json()
 
@@ -23,39 +23,20 @@ def run(api, *argv):
     return main(list(argv), api=api)
 
 
-def test_investigate_shows_causes_and_a_hash_then_approve_resolves(api, capsys):
+def test_investigate_shows_causes_and_a_fix_to_run_by_hand(api, capsys):
     assert run(api, "investigate", "boutique-app/cart-abc", "--timeout", "5") == 0
     out = capsys.readouterr().out
-    assert "awaiting_approval" in out and "ROOT CAUSE" in out
-    h = out.split("action_hash: ")[1].split()[0]
-
-    assert run(api, "approve", "inc-0001", "--hash", h) == 0
+    assert "rca_only" in out and "ROOT CAUSE" in out
+    assert "RECOMMENDED FIX - not applied; you run it" in out
+    assert "kubectl set resources deployment/cart-abc -n boutique-app" in out
     assert run(api, "show", "inc-0001", "--audit") == 0
-    out = capsys.readouterr().out
-    assert "resolved" in out and "tester" in out  # approver identity reaches the audit trail
+    assert "report_rca_only" in capsys.readouterr().out
 
 
-def test_wrong_hash_never_executes(api, capsys):
-    run(api, "investigate", "boutique-app/cart-abc")
-    run(api, "approve", "inc-0001", "--hash", "deadbeef")
-    capsys.readouterr()
-    run(api, "show", "inc-0001")
-    assert "escalated" in capsys.readouterr().out
-
-
-def test_double_approve_is_refused_by_the_server(api, capsys):
-    run(api, "investigate", "boutique-app/cart-abc")
-    out = capsys.readouterr().out
-    h = out.split("action_hash: ")[1].split()[0]
-    assert run(api, "approve", "inc-0001", "--hash", h) == 0
-    assert run(api, "approve", "inc-0001", "--hash", h) == 1
-    assert "409" in capsys.readouterr().err
-
-
-def test_reject_with_guidance_replans(api, capsys):
-    run(api, "investigate", "boutique-app/cart-abc")
-    assert run(api, "reject", "inc-0001", "--guidance", "do not restart, check config") == 0
-    assert "re-planning" in capsys.readouterr().out
+def test_there_is_no_approve_or_reject_command(api):
+    for verb in ("approve", "reject"):
+        with pytest.raises(SystemExit):
+            run(api, verb, "inc-0001")
 
 
 def test_bad_target_and_unknown_incident(api, capsys):
@@ -85,10 +66,29 @@ def test_stats_and_handoff_commands_print_reports_from_the_server(api, capsys):
     capsys.readouterr()
     assert run(api, "handoff") == 0
     out = capsys.readouterr().out
-    assert "On-call handoff" in out and "awaiting_approval" in out and "kubeops show inc-" in out
+    assert "On-call handoff" in out and "rca_only" in out and "kubeops show inc-" in out
 
 
 def test_scan_without_a_cluster_reader_fails_with_the_reason(api, capsys):
     assert run(api, "scan", "boutique-app") != 0
     seen = capsys.readouterr()
     assert "BACKEND=live" in seen.out + seen.err
+
+
+def test_pasted_logs_are_sent_with_the_investigation_request(api, tmp_path):
+    f = tmp_path / "app.log"
+    f.write_text("2026-12-09T10:00:00Z ERROR dial tcp: lookup db.shop.svc: no such host\n")
+    sent = []
+
+    def spy(method, path, body=None):
+        sent.append((method, path, body))
+        return api(method, path, body)
+
+    assert run(spy, "investigate", "boutique-app/cart-abc", "--logs", str(f), "--timeout", "5") == 0
+    post = next(b for m, p, b in sent if m == "POST")
+    assert "no such host" in post["logs"]
+
+
+def test_a_missing_logs_file_is_refused_before_anything_starts(api, capsys):
+    assert run(api, "investigate", "boutique-app/cart-abc", "--logs", "/no/such/file") == 1
+    assert "cannot read logs" in capsys.readouterr().err

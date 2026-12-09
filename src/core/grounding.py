@@ -1,15 +1,8 @@
 """Deterministic grounding checks (zero tokens). First line of hallucination defence."""
 
-import hashlib
-import json
 from typing import Any
 
-from core.policy import KNOWN_ACTIONS, NO_ACTION
-
-
-def action_hash(action: dict[str, Any]) -> str:
-    """Stable hash binding an approval to the exact action and params."""
-    return hashlib.sha256(json.dumps(action, sort_keys=True).encode()).hexdigest()[:16]
+from core.commands import KNOWN_ACTIONS, NO_ACTION, check_command
 
 
 def check_grounding(state: dict[str, Any]) -> list[str]:
@@ -48,31 +41,7 @@ def check_grounding(state: dict[str, Any]) -> list[str]:
         # Runbooks and past incidents are hints; a fix must rest on live evidence.
         problems.append("proposal cites no live evidence (runbooks and memory are not enough)")
 
-    # Parameters must stay inside the alert's own scope (guards against model drift).
-    labels = state.get("alert", {}).get("labels", {})
-    ns = labels.get("namespace")
-    if action.get("id") != NO_ACTION and ns and action.get("params", {}).get("namespace") != ns:
-        problems.append(
-            f"action namespace {action.get('params', {}).get('namespace')!r} != alert namespace {ns!r}"
-        )
-    if action.get("id") == "patch_service_selector":
-        problems += _check_selector_patch(action.get("params", {}), state.get("evidence", []))
+    # The recommended command must be well-formed, in the alert's own namespace, name a resource that
+    # appears in the evidence, and fit the cause (a restart does not fix an OOM).
+    problems += check_command(state)
     return problems
-
-
-def _check_selector_patch(params: dict[str, Any], evidence: list[dict[str, Any]]) -> list[str]:
-    """The new selector must be well-formed and every label must appear in collected evidence."""
-    from core.remediation import parse_selector
-
-    out: list[str] = []
-    if not params.get("service"):
-        out.append("patch_service_selector needs a `service` param")
-    try:
-        labels = parse_selector(params.get("selector", ""))
-    except ValueError:
-        return [*out, f"selector {params.get('selector')!r} is not key=value[,key=value]"]
-    text = "\n".join(str(e.get("summary", "")) for e in evidence)
-    for k, v in labels.items():
-        if k not in text or v not in text:
-            out.append(f"selector label {k}={v} does not appear in any evidence")
-    return out

@@ -1,0 +1,6 @@
+name: pdb_blocking
+description: A PodDisruptionBudget allows no disruptions, blocking a drain or rollout
+match:
+  alertnames: [KubePdbNotAllowingDisruptions]
+collect: [pdbs, pods, namespace_events, nodes]
+runbook: pdb_blocking.md

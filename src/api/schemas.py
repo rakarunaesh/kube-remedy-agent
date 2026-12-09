@@ -23,15 +23,6 @@ class AlertmanagerPayload(BaseModel):
         return alert.model_dump()
 
 
-class ApproveIn(BaseModel):
-    action_hash: str  # must equal the hash shown in the approval request
-
-
-class RejectIn(BaseModel):
-    reason: str = ""
-    guidance: str | None = None  # if set, the agent re-plans with this instead of escalating
-
-
 _K8S_NAME = r"^[a-z0-9]([-a-z0-9.]{0,251}[a-z0-9])?$"
 
 
@@ -42,6 +33,9 @@ class InvestigateIn(BaseModel):
     pod: str | None = Field(default=None, pattern=_K8S_NAME)
     service: str | None = Field(default=None, pattern=_K8S_NAME)
     alertname: str = Field(default="ManualInvestigation", pattern=r"^[A-Za-z0-9_]{1,64}$")
+    logs: str | None = Field(
+        default=None, max_length=65_536
+    )  # logs the person pasted (no cluster needed)
 
     @model_validator(mode="after")
     def _needs_a_target(self) -> "InvestigateIn":

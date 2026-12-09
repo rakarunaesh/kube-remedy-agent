@@ -1,7 +1,7 @@
 """Shared by the k8s tool groups: the read-only kubectl runner and name validation.
 
 Safety: no shell, verbs allowlisted, every name validated. There is deliberately no write verb here;
-write actions live behind policy + approval and a separate executor identity.
+nothing in this project writes to the cluster: the agent recommends and a human runs the command.
 """
 
 import re

@@ -1,0 +1,27 @@
+name: pdb_01_blocks_drain
+description: PDB minAvailable equals replicas, so no disruption is allowed.
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePdbNotAllowingDisruptions
+    poddisruptionbudget: web-pdb
+evidence:
+- id: ev-1
+  source: pdbs
+  summary: 'web-pdb: minAvailable=2 currentHealthy=2 desiredHealthy=2 disruptionsAllowed: 0 expectedPods=2'
+- id: ev-2
+  source: pods
+  summary: web-aaa 1/1 Running; web-bbb 1/1 Running
+- id: ev-3
+  source: namespace_events
+  summary: 'Warning EvictionBlocked: Cannot evict pod as it would violate the pod''s disruption budget (web-pdb)'
+expect:
+  cause_category: pdb_blocking
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

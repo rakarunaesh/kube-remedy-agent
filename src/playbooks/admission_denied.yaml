@@ -1,0 +1,6 @@
+name: admission_denied
+description: Objects rejected by an admission webhook
+match:
+  alertnames: [AdmissionWebhookDenied]
+collect: [namespace_events, webhooks, deployment, replicasets]
+runbook: admission_denied.md

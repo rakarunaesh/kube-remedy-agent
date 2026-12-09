@@ -1,10 +1,11 @@
-# Read-only Kubernetes MCP server. The executor runs from this same image with
-#   command: ["python", "-m", "mcp_server.k8s.executor_server"]
+# Read-only Kubernetes MCP server.
 FROM python:3.12-slim AS kubectl
 ARG KUBECTL_VERSION=v1.33.5
 ARG KUBECTL_SHA256_AMD64=6a12d6c39e4a611a3687ee24d8c733961bb4bae1ae975f5204400c0a6930c6fc
 ARG KUBECTL_SHA256_ARM64=6db7c5d846c3b3ddfd39f3137a93fe96af3938860eefdbf2429805ee1656e381
 ARG TARGETARCH
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+# hadolint ignore=DL3008
 RUN apt-get update && apt-get install -y --no-install-recommends curl ca-certificates \
     && rm -rf /var/lib/apt/lists/*
 RUN set -eu; \

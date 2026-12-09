@@ -1,0 +1,6 @@
+name: cronjob_not_running
+description: CronJob is suspended, not scheduling, or its jobs fail
+match:
+  alertnames: [KubeCronJobNotScheduled, KubeCronJobRunning]
+collect: [cronjob, namespace_events, workloads]
+runbook: cronjob_not_running.md

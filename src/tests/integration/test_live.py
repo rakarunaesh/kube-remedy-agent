@@ -12,14 +12,14 @@ from evals.replay import replay
 from tests.fakes import FakeK8s
 from tests.unit.test_llm import CAUSES, fake
 
-PROPOSE_RESTART = json.dumps(
+PROPOSE_RESOURCES = json.dumps(
     {
         "action": {
-            "id": "rollout_restart",
-            "params": {"namespace": "shop", "deployment": "checkout"},
+            "id": "set_resources",
+            "params": {"namespace": "shop", "deployment": "checkout", "memory_limit": "512Mi"},
         },
         "citations": ["ev-1"],
-        "rationale": "restart",
+        "rationale": "Deployment shop/checkout was OOMKilled",
     }
 )
 ALERT = {
@@ -35,17 +35,18 @@ ALERT = {
 FIRING = {"status": "firing", "alerts": [{"status": "firing", "labels": ALERT["labels"]}]}
 
 
-def test_live_backend_diagnoses_but_never_acts(client):
-    llm = LLM("m", completion=fake(CAUSES, PROPOSE_RESTART), cost_fn=lambda r: 0.001)
+def test_live_backend_diagnoses_and_recommends_but_never_acts(client):
+    llm = LLM("m", completion=fake(CAUSES, PROPOSE_RESOURCES), cost_fn=lambda r: 0.001)
     live = build_live(k8s=FakeK8s(), llm=llm)
-    g = build_graph(live.deps, MemorySaver(), policy=live.policy)
+    g = build_graph(live.deps, MemorySaver())
     out = g.invoke(initial_state("inc-live", ALERT), {"configurable": {"thread_id": "inc-live"}})
-    # the model proposed a restart, but the RCA-only policy blocks it: no approval request, no execute
+    # the fix is rendered as text for a human; the graph has no node that could run it
     assert out["playbook"] == "oom" and out["status"] == "rca_only"
-    assert "__interrupt__" not in out
-    assert not out.get("execution")  # nothing was executed
+    assert out["fix"]["commands"] == [
+        "kubectl set resources deployment/checkout -n shop --limits=memory=512Mi"
+    ]
     assert out["evidence"][0]["source"] == "owner"
-    assert len(EvidenceStore(SessionLocal).load("inc-live")) == 6  # raw evidence saved for replay
+    assert len(EvidenceStore(SessionLocal).load("inc-live")) == 7  # raw evidence saved for replay
     assert live.usage("inc-live").total_tokens == 240
 
 

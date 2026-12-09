@@ -9,4 +9,4 @@ Service exists, endpoints empty, pods Running and Ready.
 ## Usual causes
 Typo in the selector or in the pod template labels after a rename.
 ## Safe fix
-Set the Service selector to the labels the intended pods carry (patch_service_selector, with approval). Verify EndpointSlices become ready; roll back otherwise.
+Set the Service selector to the labels the intended pods carry (`patch_service_selector`, a command a person runs). Verify EndpointSlices become ready; undo with the previous selector otherwise.

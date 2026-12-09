@@ -42,28 +42,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     setup_tracing()
     with postgres_saver() as saver:
         if settings.backend == "live":
-            executor = None
             mcp_token = file_token_or(settings.mcp_k8s_token_file, settings.mcp_k8s_token)
-            executor_token = file_token_or(settings.executor_token_file, settings.executor_token)
-            if (
-                settings.identity_mode == "spiffe"
-            ):  # own SPIFFE ID per call, one audience per service
+            if settings.identity_mode == "spiffe":  # own SPIFFE ID on every call
                 from auth.workload import WorkloadApi
 
                 api = WorkloadApi()  # socket from SPIFFE_ENDPOINT_SOCKET
                 mcp_token = api.token_provider(settings.spiffe_mcp_audience)
-                executor_token = api.token_provider(settings.spiffe_executor_audience)
-            if settings.executor_url:
-                from adapters.executor_client import McpExecutor
-
-                executor = McpExecutor(
-                    settings.executor_url,
-                    settings.executor_approval_secret or "",
-                    executor_token,
-                    settings.mcp_timeout_seconds,
-                )
             live = build_live(
-                executor=executor,
                 use_memory=settings.use_memory,
                 pipeline=settings.pipeline,
                 kube_context=settings.kube_context,
@@ -71,13 +56,13 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
                 mcp_token=mcp_token,
                 mcp_timeout=settings.mcp_timeout_seconds,
             )
-            graph = build_graph(live.deps, saver, policy=live.policy)
+            graph = build_graph(live.deps, saver)
             _reader = live.k8s
             usage = live.usage
         else:
             graph, usage = build_graph(make_deps(), saver), None
         memory = MemoryStore(SessionLocal) if settings.use_memory else None
-        _runner = Runner(graph, SessionLocal, settings.approval_ttl_minutes, usage, memory)
+        _runner = Runner(graph, SessionLocal, usage, memory, settings.investigation_timeout_seconds)
         yield
     _runner = None
     _reader = None

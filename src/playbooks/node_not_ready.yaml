@@ -1,0 +1,6 @@
+name: node_not_ready
+description: Node is NotReady or under pressure
+match:
+  alertnames: [KubeNodeNotReady, KubeNodeUnreachable, KubeNodePressure]
+collect: [node, nodes, volumeattachments]
+runbook: node_pressure.md

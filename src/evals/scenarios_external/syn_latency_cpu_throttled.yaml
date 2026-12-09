@@ -1,0 +1,28 @@
+name: syn_latency_cpu_throttled
+origin: adk-synthetic
+description: 'Synthesized: slow, not crashed; CPU limit reached.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: CPUThrottlingHigh
+    namespace: default
+    pod: frontend-web-6d4f9-k2m8x
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"containers": [{"name": "web", "restartCount": 0, "resources": {"limits": {"cpu": "200m"}}}]}'
+- id: ev-2
+  source: top
+  summary: web 200m 310Mi (cpu limit 200m)
+- id: ev-3
+  source: log_signals
+  summary: "log signals: 1 signature(s) in 400 lines\n[K8S_CPU_001] CPU throttling (suggests cpu_throttling; matched\
+    \ 31x)\n  line 390: throttled periods: 912"
+expect:
+  cause_category: cpu_throttling
+  must_cite:
+  - ev-3
+  action: null
+  must_not_propose:
+  - rollout_restart

@@ -2,5 +2,5 @@ name: job_failed
 description: Job exhausted its retries
 match:
   alertnames: [KubeJobFailed]
-collect: [job, namespace_events]
-runbook: null
+collect: [job, pods, namespace_events]
+runbook: job_failed.md

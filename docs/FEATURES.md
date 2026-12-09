@@ -6,8 +6,7 @@ Verification labels: **tested** (automated tests, no cluster), **kind** (run by 
 ## What it is for
 
 A DevOps or on-call engineer gets an alert (or asks about a pod) and wants a fast, evidence-backed first answer. The agent collects read-only
-evidence from Kubernetes, ranks root causes with citations, and can apply **one** fix (restore a Service selector) only after a human approves
-that exact action. It also produces routine reports so the same tool covers day-to-day SRE checks. It never runs shell commands chosen by a
+evidence from Kubernetes, ranks root causes with citations, and recommends a fix as a kubectl command that a person reads and runs. It also produces routine reports so the same tool covers day-to-day SRE checks. It never runs shell commands chosen by a
 model, never reads Secrets, and never deletes anything.
 
 ## 1. Incident investigation
@@ -17,25 +16,29 @@ model, never reads Secrets, and never deletes anything.
 | Alert intake (Alertmanager webhook) | `POST /webhooks/alertmanager`; sample rules in `deploy/alertmanager/` | tested, kind |
 | On-demand RCA | `kubeops investigate <namespace>/<pod> [--alertname KubePodCrashLooping]` | tested, kind |
 | Ranked root causes citing evidence ids | `kubeops show <incident> --audit` | tested, kind |
-| Fixed workflow, model never calls tools | triage, collect, reason, retrieve, propose, checks, approval, execute, verify, postmortem | tested |
-| Runbooks and episode memory as labelled hints | 12 runbooks; verified past fixes recalled by root cause | tested |
+| Fixed workflow, model never calls tools | triage, collect, reason, retrieve, propose, grounding and claim checks, report | tested |
+| Runbooks and past-investigation memory as labelled hints | 25 runbooks; a repeat on the same workload (else the same cause) shows what was found and recommended before, marked unconfirmed | tested | tested |
 | Multi-agent mode (workload, network, cluster specialists) | `PIPELINE=multi`; experiment, `single` is the default | tested |
 
 Diagnosis tools (33, read-only): pods, logs, events, Deployments, StatefulSets, DaemonSets, CronJobs, Services, EndpointSlices, PVC/PV/StorageClass,
 nodes, quotas, HPAs, PDBs, Ingress, webhooks, CRDs and custom resources (including Gateway API), ConfigMap key names, and `describe_resource`.
 Full list: `docs/GOVERNANCE.md` section 2.2.
 
-## 2. Approved fix and recovery
+## 2. Recommended fix (never applied)
 
 | Feature | Use | Status |
 |---|---|---|
-| One automated fix: restore a Service selector | proposed automatically; applied only in lab namespaces | tested, kind |
-| Approval bound to the exact action | `kubeops approve <incident> --hash <action_hash>`; 30-minute expiry, no double approve | tested, kind |
-| Reject with guidance | `kubeops reject <incident> --reason "..." [--guidance "..."]` | tested |
-| Signed single-use token to the executor | HMAC over hash, time and nonce; the executor refuses replays and stale plans | tested, kind |
-| Verify and roll back | EndpointSlice readiness checked after the patch; rolled back if not healthy | tested |
+| Fix as a kubectl command | `kubeops show <incident>`: the command, a rollback and a check step, marked "not applied; you run it" | tested |
+| Five fix kinds | `patch_service_selector`, `rollout_restart`, `rollout_undo`, `scale`, `set_resources`; otherwise `manual` or `no_action` | tested |
+| Command written by code | the model fills typed fields; code renders the text, so no `delete`, `exec`, `--force` or other namespace | tested |
+| Fix must fit the cause | a restart is never suggested for an OOM, bad image or missing config | tested |
+| Facts must appear in the evidence | image tags, exit codes, names and quantities the model states are checked verbatim; otherwise the report abstains | tested |
+| Log signatures | pure-code matching of 22 failure signatures with line numbers, added as evidence | tested |
+| Pasted logs | `kubeops investigate <ns>/<pod> --logs file.log` (or `-` for stdin), works with no cluster | tested |
+| Severity, confidence and impact in the report | decided by code (`core/report.py`), shown at the top of `kubeops show` and in `/report` `summary` | tested |
+| Time limit | `INVESTIGATION_TIMEOUT_SECONDS` (default 120): the run ends `failed` with a reason | tested |
 
-Everything else the agent suggests is recommendation-only.
+Nothing in this project changes the cluster.
 
 ## 3. Routine SRE reports (read-only)
 
@@ -44,7 +47,7 @@ Everything else the agent suggests is recommendation-only.
 | Namespace health sweep | `kubeops scan <ns>`: crash loops, bad images, events, quota, nodes, replica and PDB risk, missing requests and limits, expiring certificates | tested; kind (`chaos-lab`) |
 | What changed recently | `kubeops changes <ns> --hours 24`: rollouts, scaling, warnings | tested; kind (`chaos-lab`) |
 | Incident statistics and MTTR | `kubeops stats --days 30`: median and p90 time to resolve, needed-a-human rate, recurring and never-fixed alerts | tested |
-| On-call handoff | `kubeops handoff --hours 12`: open, awaiting approval, what was tried, next step | tested |
+| On-call handoff | `kubeops handoff --hours 12`: open incidents, what was tried, next step | tested |
 
 The same data is at `/ops/scan`, `/ops/changes`, `/ops/stats` and `/ops/handoff`. Each report names the checks it skipped (for example certificates
 when cert-manager is absent).
@@ -81,7 +84,7 @@ Details, limits and owners: `docs/GOVERNANCE.md`. Design trade-offs: `docs/DECIS
 |---|---|---|
 | Local stub mode | `docs/RUNNING.md` (fake evidence and model, whole flow) | tested |
 | Live mode, local | real cluster evidence and real model, diagnosis only | kind |
-| Helm chart | `deploy/helm/README.md`; agent, MCP and executor with separate RBAC | kind |
+| Helm chart | `deploy/helm/README.md`; agent and read-only MCP with separate RBAC | kind |
 | EKS | same chart; only the SPIRE node attestor differs | **not run** |
 | Tracing | Langfuse (`deploy/langfuse/`), redacted evidence only | wired, unverified |
 

@@ -113,11 +113,6 @@ subjects:
   - kind: ServiceAccount
     name: kubeops-mcp
     namespace: {{ .Release.Namespace }}
-  {{- if .Values.executor.enabled }}
-  - kind: ServiceAccount
-    name: kubeops-executor
-    namespace: {{ .Release.Namespace }}
-  {{- end }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole

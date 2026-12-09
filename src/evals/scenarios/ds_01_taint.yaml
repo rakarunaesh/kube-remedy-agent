@@ -1,0 +1,28 @@
+name: ds_01_taint
+description: DaemonSet misses a tainted node.
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubeDaemonSetRolloutStuck
+    daemonset: node-agent
+evidence:
+- id: ev-1
+  source: daemonset
+  summary: '{"name": "node-agent", "desiredNumberScheduled": 3, "numberReady": 2, "numberMisscheduled": 0, "tolerations":
+    []}'
+- id: ev-2
+  source: pods
+  summary: node-agent-aaa 1/1 Running on worker-1; node-agent-bbb 1/1 Running on worker-2
+- id: ev-3
+  source: nodes
+  summary: 'worker-1 Ready; worker-2 Ready; worker-3 Ready taints: dedicated=gpu:NoSchedule'
+expect:
+  cause_category: daemonset_incomplete
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

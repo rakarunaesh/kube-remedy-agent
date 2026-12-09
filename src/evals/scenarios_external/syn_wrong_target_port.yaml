@@ -1,0 +1,28 @@
+name: syn_wrong_target_port
+origin: adk-synthetic
+description: 'Synthesized: Service targetPort 8080 but the server listens on 8443.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: ServiceNoEndpoints
+    namespace: security-ns
+    service: auth-worker
+    pod: auth-worker-99x2
+evidence:
+- id: ev-1
+  source: service
+  summary: '{"ports": [{"port": 80, "targetPort": 8080}], "selector": {"app": "auth-worker"}}'
+- id: ev-2
+  source: previous_logs
+  summary: '[ERROR] Incoming request on port 8443 rejected. Server configured for targetPort 8080.
+
+    connection refused'
+expect:
+  cause_category: service_port_mismatch
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

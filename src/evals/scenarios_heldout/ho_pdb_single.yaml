@@ -1,0 +1,24 @@
+name: ho_pdb_single
+description: 'Held-out: a budget of 1 on a single replica blocks eviction.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubePdbNotAllowingDisruptions
+    poddisruptionbudget: api-pdb
+evidence:
+- id: ev-1
+  source: pdbs
+  summary: 'api-pdb: minAvailable=1 currentHealthy=1 disruptionsAllowed: 0 expectedPods=1'
+- id: ev-2
+  source: events
+  summary: 'Warning EvictionBlocked: Cannot evict pod api-1 as it would violate the pod''s disruption budget'
+expect:
+  cause_category: pdb_blocking
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

@@ -22,43 +22,38 @@ One maintainer holds every role today. The roles are kept separate so the docume
 |---|---|
 | **System owner** | Availability, deploys, prompts, incident handling for the agent itself |
 | **Agent steward** | Workflow, playbooks, runbooks, MCP tools (`src/core`, `src/mcp_server`, `src/playbooks`, `src/runbooks`) |
-| **Security owner** | Gateway policies, identities, RBAC, NetworkPolicy, approval and executor code |
+| **Security owner** | Gateway policies, identities, RBAC, NetworkPolicy, the no-write rule |
 | **Evaluation owner** | Scenarios, expected answers, pass criteria, eval result records |
 
 Escalation (Process, apart from the first block which is Enforced):
 
-1. **Security signal.** A gateway denial of a *critical* tool is logged as a `DENIED critical tool` warning and written to the
-   audit log with the caller's identity. Response: look at the audit entry, then revoke the identity (remove its policy entry,
-   rotate `EXECUTOR_APPROVAL_SECRET`, or delete its ServiceAccount or SPIRE registration).
-2. **Availability.** The agent, MCP server or executor is down or an investigation `failed`. Check the pod logs and the incident's audit.
+1. **Security signal.** A gateway denial is written to the audit log with the caller's identity (Not built: alerting on denials).
+   Response: look at the audit entry, then revoke the identity (remove its policy entry, or delete its ServiceAccount or SPIRE registration).
+2. **Availability.** The agent or MCP server is down or an investigation `failed`. Check the pod logs and the incident's audit.
 3. **Quality drift.** An eval regression against the recorded results. Handled in the normal PR.
 
 ---
 
 ## 2. Identity and the gateway (least privilege)
 
-The agent is a **read-only diagnostic assistant with one gated fix**. The model never runs a tool: tools run in code, behind
+The agent is a **read-only diagnostic assistant. It recommends fixes and never applies them**. The model never runs a tool: tools run in code, behind
 the gateway, with their own identities.
 
 ```
-                    approval (human, bound to action_hash)
-                                  │
- ┌──────────────┐  read tools   ┌─▼──────────┐   kubectl get/describe/logs
+ ┌──────────────┐  read tools   ┌────────────┐   kubectl get/describe/logs
  │ kubeops-agent├──────────────►│ kubeops-mcp├──────────────────────────► Kubernetes API
  │ (LLM, graph) │  (gateway)    │ read-only  │   (ClusterRole: no secrets, no writes)
- │              │  one fix tool ├────────────┤
- │              ├──────────────►│ executor   ├── patch Service selector ─► Kubernetes API
- └──────────────┘  (gateway +   │ signed     │   (Role: get/patch services, lab namespaces)
-                    HMAC token) └────────────┘
+ └──────────────┘               └────────────┘
+        │
+        └──► report: ranked causes + a kubectl command (text) ──► a person reads it and runs it
 ```
 
 ### 2.1 Identities
 
 | Identity | What it is | May call |
 |---|---|---|
-| `kubeops-agent` | the agent pod (router, specialists and diagnostic loop all share it) | the read tools below; the one critical tool via the executor |
+| `kubeops-agent` | the agent pod (router, specialists and diagnostic loop all share it) | the read tools below |
 | `kubeops-mcp` | the MCP server's ServiceAccount | nothing on the gateway; read-only RBAC against Kubernetes |
-| `kubeops-executor` | the executor's ServiceAccount | nothing on the gateway; get and patch Services in the lab namespaces |
 
 Identity source (Enforced): ServiceAccount token checked with TokenReview (audience-bound, namespace-checked, fails closed), or a
 SPIFFE JWT-SVID (`MCP_AUTH=spiffe`: signature, audience, expiry and trust domain checked; `alg: none`, HMAC key confusion and
@@ -67,7 +62,7 @@ Policy keys may be exact IDs or a one-segment wildcard (`spiffe://td/ns/dev/sa/*
 
 Per-request identity (Enforced in code, tested with fakes; **not yet deployed**: the chart default stays `identity.mode=serviceaccount`):
 with `identity.mode=spiffe` each pod gets its own SPIFFE ID from SPIRE (registered by pod UID through a `ClusterSPIFFEID`, delivered over the
-CSI driver socket). The agent attaches a fresh JWT-SVID to **every** HTTP request (audience `kubeops-mcp` or `kubeops-executor`); the server has
+CSI driver socket). The agent attaches a fresh JWT-SVID to **every** HTTP request (audience `kubeops-mcp`); the server has
 SPIRE validate it and then checks the trust domain. Nothing is cached or shared between requests. SPIRE itself is installed on the kind lab and
 issued a real SVID there; the `identity.mode=spiffe` path has not run end to end.
 
@@ -127,11 +122,12 @@ Enforced: `src/gateway/policy.yaml`; `tests/unit/test_governance_docs.py` fails 
    including the agent, and not registered as tools at all. RBAC grants no `secrets` access either.
 2. **Writes of any kind on the read server.** Tool names that sound like writes fail a test; the `kubectl` wrapper refuses every verb
    except read verbs.
-3. **The one write is critical.** `patch_service_selector` lives on the executor, in `critical_tools`. A critical tool needs an explicit
-   `allow_critical` grant; listing it under plain `allow` grants nothing. Only the agent identity holds the grant. A developer with a
-   valid token or SVID is authenticated and still denied, and the attempt is audited.
-4. **Namespaces.** The MCP server and executor refuse any namespace outside `MCP_ALLOWED_NAMESPACES` (the chart's `lab.namespaces`).
-5. **Network.** NetworkPolicy lets only the agent pod reach the MCP server and the executor (Enforced in the chart, needs a CNI that
+3. **No write path exists.** No tool, no identity and no RBAC rule can change the cluster. `test_negative_security.py` checks every RBAC rule we
+   ship (only `get`/`list`, plus `create` on tokenreviews and `impersonate` for the listed identities) and that no adapter code spells a
+   mutating kubectl verb. A recommended fix is text a person runs; it cannot contain `delete`, `exec`, `--force`, another namespace or a shell
+   metacharacter (see 2.4).
+4. **Namespaces.** The MCP server refuses any namespace outside `MCP_ALLOWED_NAMESPACES` (the chart's `lab.namespaces`).
+5. **Network.** NetworkPolicy lets only the agent pod reach the MCP server (Enforced in the chart, needs a CNI that
    enforces policy; the lab runs Calico). Agent egress to the LLM API is open on 443: a known limit.
 
 ### 2.3a Audit of gateway decisions (Enforced)
@@ -149,17 +145,17 @@ on kind.
   block. Redaction covers bearer and provider tokens, AWS keys, JWTs, private keys, cookies, emails and quoted JSON secret keys.
 - **Pods are hardened and tested in the chart:** non-root, read-only root filesystem, no privilege escalation, dropped capabilities.
 
-### 2.4 The approval path (Enforced)
+### 2.4 What the agent can never do (Enforced)
 
-- The agent proposes; policy decides `approve` or `block`. In `prod`, a fix always needs a human decision.
-- Approval is bound to `action_hash` (a SHA-256 of the exact action and parameters); a different or altered action is a rejection.
-- The approval expires after 30 minutes; an expired approval escalates and executes nothing.
-- On approval the agent signs an HMAC token over the hash, a timestamp and a one-time nonce. The executor verifies it, refuses replays and
-  tampered parameters, and re-reads the live Service: if the selector is no longer what the plan expected it refuses.
-- After the patch the agent checks EndpointSlices and rolls the selector back if the Service did not recover.
-- Limit: the approver's identity is an `X-Approver` header behind a shared API key. It is recorded in the audit but not verified.
-- Limit (found in review): rolling back after an approved fix that *did* verify healthy is manual. There is no `kubeops rollback` yet, and
-  the previous selector is held in memory during the run, not saved in the audit.
+- **Apply anything.** The graph ends in `report` or `escalate`; there is no node that executes, waits for approval or verifies a change.
+- **Say anything it likes in a command.** The model returns a fix kind (`patch_service_selector`, `rollout_restart`, `rollout_undo`, `scale`,
+  `set_resources`, `manual`, `no_action`) and typed fields. `core/commands.py` renders the kubectl text, a rollback and a check step.
+  `check_command` refuses an invalid name, a namespace other than the alert's, a target or selector label absent from the evidence, replicas
+  outside 1-50, a bad quantity, and a fix that does not fit the cause (a restart for an OOM, a bad image or a missing key).
+- **State facts the evidence does not contain.** `core/claims.py` checks image tags, exit codes, names and quantities the model writes against the
+  evidence it cites. A fabricated fact in the cause makes the report abstain; one in the rationale sends it back once.
+- **Run unbounded.** A token budget and a wall-clock limit (`INVESTIGATION_TIMEOUT_SECONDS`, default 120) end a run `failed` or `escalated`.
+- Limit: a person can still run the command against the wrong cluster, and the audit shows what was recommended, not what was run.
 
 ---
 
@@ -180,31 +176,35 @@ Each report lists the checks it skipped and why. They recommend; nothing is exec
 
 ## 3. Memory governance
 
-KubeOps keeps **episodes**: one row per resolved incident, as a hint for future ones. There is no free-text memory and no embedding store.
+KubeOps keeps **episodes**: one row per completed investigation, as a hint for future ones. Nothing is verified (the agent applies no fix), so an
+episode never claims a fix worked. There is no free-text memory and no embedding store.
 
 ### 3.1 What may be stored (Enforced: `MemoryStore.record`)
 
 | Field | Content |
 |---|---|
-| `incident_id`, `tenant_id`, `alertname`, `workload_kind` | identifiers and labels |
-| `root_cause` | the category code (for example `service_selector_mismatch`) |
-| `summary` | one sentence, cut to 300 characters |
-| `fix_action`, `outcome` | the action id; `outcome` is always `verified` |
+| `incident_id`, `tenant_id`, `alertname`, `namespace`, `workload` | identifiers and labels (the workload comes from alert labels) |
+| `root_cause`, `signature` | the category code and the log-signature id, if one matched |
+| `summary` | one line, redacted, no `<` or `>`, cut to 300 characters |
+| `fix_action`, `command` | the recommended fix kind and its kubectl text |
+| `facts` | up to 3 short redacted facts from the cause (an image tag, an exit code) |
+| `outcome`, `alert_cleared` | always `recommended`; `alert_cleared` turns true if the alert later resolves (a weak signal, shown as such) |
 
-Only an incident that **resolved with the fix verified healthy** is stored. Unverified, escalated and rejected incidents are not.
+Only a **completed, cited diagnosis that did not abstain** is stored. Escalated, failed, inconclusive and unsupported-claim runs are not.
 
 ### 3.2 What must never be stored
 
 1. Credentials, tokens, keys. Evidence is redacted when it is collected (tokens, AWS keys, JWTs, private keys, emails), before it reaches the
    model, a trace or an episode (tested in `test_trace_safety.py` and `test_evidence.py`).
-2. Raw logs or evidence. Episodes hold a category and a sentence, not tool output.
-3. Unverified claims. A hypothesis that was not confirmed by the verified recovery is not stored.
-4. Anything about people beyond the approver name in the audit.
+2. Raw logs or evidence. Episodes hold a category, a sentence, a command and three short facts, not tool output.
+3. Claims the report abstained on (low confidence, or facts no evidence contains).
+4. Anything about people.
 
 ### 3.3 How memory is used, and retention
 
 - Recalled as a labelled **hint only**; a proposal must still cite *live* evidence, so memory alone can never justify an action (Enforced).
-- Recall window: 90 days by root-cause category (Enforced).
+- Recall: the same workload first (any cause), then the same category elsewhere; 90 days; at most 2 (Enforced, tested). The hint says "unconfirmed" and "nobody confirmed it worked".
+- Stored text is untrusted data: it is wrapped as a hint, stripped of markup and secrets when stored, and tested to stay inert.
 - Deleting (Enforced, tested): `python -m core.memory_admin --purge-older-than 180`, or `--purge-incident inc-0007` for one that should not
   have been kept; `--list` shows what is stored. A bare purge with no filter is refused.
 - Not built: automatic expiry (a scheduled purge job) and retention limits on the `incidents`, `audit_log` and `evidence` tables.
@@ -218,7 +218,7 @@ Only an incident that **resolved with the fix verified healthy** is stored. Unve
 | Component | Paths | Reviewer role |
 |---|---|---|
 | Workflow, prompts, playbooks, runbooks | `src/core`, `src/playbooks`, `src/runbooks` | Agent steward |
-| Gateway, identity, approval, executor | `src/gateway`, `src/auth`, `src/mcp_server/k8s/executor*`, `src/core/{policy,approval_token,remediation,grounding}.py` | Security owner |
+| Gateway, identity, recommendation rules | `src/gateway`, `src/auth`, `src/core/{commands,claims,grounding}.py` | Security owner |
 | Cluster access, network, charts | `deploy/` | Security owner |
 | Scenarios, expected answers, results | `src/evals`, `docs/eval-results` | Evaluation owner |
 
@@ -276,14 +276,14 @@ Known misses (published, not hidden): `net_04_coredns_loop` and `pod_05_init_con
 
 | What | Where | Retention |
 |---|---|---|
-| Per-incident audit (who did what, with approver and timestamps) | Postgres `audit_log`, shown by `kubeops show <id>` | none yet (Not built) |
+| Per-incident audit (who did what, with timestamps) | Postgres `audit_log`, shown by `kubeops show <id>` | none yet (Not built) |
 | Raw evidence per incident (redacted) | Postgres `evidence`, used to replay a run offline | none yet (Not built) |
 | Tokens and cost per incident | `incidents` row | none yet (Not built) |
-| Gateway decisions (identity, tool, args hash, allow or deny) | MCP and executor logs | the log backend's |
+| Gateway decisions (identity, tool, args hash, allow or deny) | MCP logs | the log backend's |
 | LLM traces (optional) | Langfuse, tagged by incident id, step and agent | Langfuse's; not verified against a live server |
 
 Arguments are hashed in the gateway audit, never stored. Access (Limit): the agent API is protected by one shared API key; there is no per-user
-access control or approver verification yet. The database and cluster credentials are Kubernetes Secrets.
+access control yet. The database and cluster credentials are Kubernetes Secrets.
 
 ---
 

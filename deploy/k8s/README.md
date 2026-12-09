@@ -11,12 +11,7 @@ Verify the identity is read-only (needs impersonation rights):
     kubectl auth can-i get secrets -n boutique-lab --as=system:serviceaccount:kubeops:kubeops-mcp   # no
     kubectl auth can-i delete pods -n boutique-lab --as=system:serviceaccount:kubeops:kubeops-mcp   # no
 
-The executor identity (get + patch on Services in the lab namespace only) is separate and optional:
-
-    kubectl apply -f deploy/k8s/executor-rbac.yaml
-    kubectl auth can-i patch services -n boutique-lab --as=system:serviceaccount:kubeops:kubeops-executor   # yes
-    kubectl auth can-i patch deployments -n boutique-lab --as=system:serviceaccount:kubeops:kubeops-executor # no
-    kubectl auth can-i get pods -n boutique-lab --as=system:serviceaccount:kubeops:kubeops-executor          # no
+There is no write identity: the agent only recommends, a person runs the command.
 
 ## Postgres (kind or any cluster with a default StorageClass)
 

@@ -1,0 +1,21 @@
+name: ho_cron_paused
+description: 'Held-out: scheduled task stopped running because it is paused.'
+alert:
+  labels:
+    namespace: boutique-lab
+    env: lab
+    severity: warning
+    alertname: KubeCronJobNotScheduled
+    cronjob: backup
+evidence:
+- id: ev-1
+  source: cronjob
+  summary: '{"name": "backup", "schedule": "0 2 * * *", "suspend": true, "lastScheduleTime": "2026-11-20T02:00:00Z"}'
+expect:
+  cause_category: cronjob_not_running
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale

@@ -46,6 +46,6 @@ def test_configure_logging_is_idempotent_and_leaves_the_root_logger_alone():
 
 
 def test_both_server_entry_points_configure_logging():
-    for f in ("server.py", "executor_server.py"):
+    for f in ("server.py",):
         text = (Path(SRC) / "mcp_server" / "k8s" / f).read_text()
         assert "audit.configure_logging()" in text, f

@@ -45,7 +45,7 @@ def render_stats(s: dict[str, Any]) -> str:
         f"Incidents over the last {s['days']} days: {s['total']}",
         "  by status: " + (", ".join(f"{k} {v}" for k, v in s["by_status"].items()) or "none"),
         f"  time to resolve: {ttr}",
-        f"  needed a human: {s['needed_a_human']} ({s['needed_a_human_pct']}%)",
+        f"  agent could not finish: {s['needed_a_human']} ({s['needed_a_human_pct']}%)",
         f"  model cost: ${s['cost_usd']}",
     ]
     if s["by_alert"]:
@@ -57,7 +57,7 @@ def render_stats(s: dict[str, Any]) -> str:
             for r in s["recurring"]
         ]
     if s["never_fixed_alerts"]:
-        lines.append("  fired 3+ times and never ended in a verified fix (tune, route or remove?):")
+        lines.append("  fired 3+ times and never cleared (tune, route or remove?):")
         lines += [f"    {r['alert']} x{r['count']}" for r in s["never_fixed_alerts"]]
     return "\n".join(lines)
 
@@ -72,8 +72,6 @@ def render_handoff(h: dict[str, Any]) -> str:
         )
         for t in i["tried"]:
             lines.append(f"    tried: {t}")
-        if i["waiting_for"]:
-            lines.append(f"    waiting for: {i['waiting_for']}")
         lines.append(f"    next: {i['next_step']}")
     done = h["resolved_in_window"]
     lines.append(f"\n  Resolved in the window: {len(done)}")

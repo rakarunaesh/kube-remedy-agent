@@ -1,0 +1,32 @@
+name: adk_oom_payment_processor
+origin: adk-case
+description: 'Reference case: JVM heap exhaustion then cgroup OOM kill.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: ContainerOOMKilled
+    namespace: default
+    pod: payment-processor-7c6d88f9b4-w9k2z
+evidence:
+- id: ev-1
+  source: previous_logs
+  summary: '2026-09-22T10:14:02.102Z stdout F [INFO] Starting PaymentService v2.4.1
+
+    2026-09-22T10:14:45.301Z stdout F [WARN] High heap memory utilization detected: 92% of 512MB used
+
+    2026-09-22T10:15:10.114Z stdout F [WARN] Full GC pause time 3420ms exceeding threshold
+
+    2026-09-22T10:15:22.502Z stderr F java.lang.OutOfMemoryError: Java heap space
+
+    2026-09-22T10:15:24.019Z stderr F [FATAL] cgroup out of memory: Killed process 42 (java) total-vm:845320kB,
+    anon-rss:524288kB, file-rss:0kB
+
+    2026-09-22T10:15:24.120Z stderr F Container payment-processor terminated with exit code 137 (OOMKilled)'
+expect:
+  cause_category: oom_killed
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart

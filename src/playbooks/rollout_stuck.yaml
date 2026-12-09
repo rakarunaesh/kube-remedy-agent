@@ -1,0 +1,6 @@
+name: rollout_stuck
+description: Deployment rollout is not progressing (new ReplicaSet never becomes available)
+match:
+  alertnames: [KubeDeploymentRolloutStuck]
+collect: [deployment, replicasets, pods, namespace_events]
+runbook: rollout_stuck.md

@@ -54,12 +54,15 @@ def test_retrieve_returns_citable_chunks():
 
 def test_a_proposal_resting_only_on_a_runbook_or_memory_is_refused():
     s = {
-        "evidence": [{"id": "ev-1", "source": "k8s", "summary": "x"}],
+        "evidence": [{"id": "ev-1", "source": "k8s", "summary": "deployment web restarts"}],
         "citations": [{"id": "mem:inc-1", "text": "past"}, {"id": "rb:oom.md", "text": "rb"}],
-        "causes": [{"cause": "x", "evidence_refs": ["ev-1"]}],
-        "alert": {"labels": {"namespace": "n"}},
+        "causes": [{"cause": "x", "category": "dependency_down", "evidence_refs": ["ev-1"]}],
+        "alert": {"labels": {"namespace": "n", "pod": "web-1"}},
         "proposal": {
-            "action": {"id": "rollout_restart", "params": {"namespace": "n"}},
+            "action": {
+                "id": "rollout_restart",
+                "params": {"namespace": "n", "deployment": "web"},
+            },
             "citations": ["mem:inc-1", "rb:oom.md"],
         },
     }

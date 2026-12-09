@@ -12,7 +12,7 @@ image:
   pullPolicy: Always
 
 lab:
-  # The agent investigates these, and the executor may patch a Service selector in them.
+  # The agent investigates these, (read only).
   namespaces:
     - boutique-app
     - boutique-lab   # fault-injection namespace (deploy/k8s/lab-namespace.yaml), kept apart from the real app

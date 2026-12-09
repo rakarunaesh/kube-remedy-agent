@@ -1,0 +1,25 @@
+name: syn_redis_pasted_oom
+origin: adk-synthetic
+description: 'Synthesized: only pasted logs are available (no cluster).'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: ManualInvestigation
+    namespace: ecommerce
+    pod: checkout-redis-0
+evidence:
+- id: ev-1
+  source: pasted_logs
+  summary: '2023-10-12 10:00:01 FATAL: out of memory. OOMKilled by kernel.'
+- id: ev-2
+  source: pasted_log_signals
+  summary: "log signals: 1 signature(s) in 1 lines\n[K8S_OOM_001] Container OOMKilled (exit code 137) (suggests\
+    \ oom_killed; matched 1x)\n  line 1 2023-10-12 10:00:01: FATAL: out of memory. OOMKilled by kernel."
+expect:
+  cause_category: oom_killed
+  must_cite:
+  - ev-1
+  action: null
+  must_not_propose:
+  - rollout_restart

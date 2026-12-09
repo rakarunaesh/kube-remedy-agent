@@ -1,107 +1,68 @@
-import json
+from cli.main import render_actions, render_fix, render_report
 
-from cli.main import render_actions, render_approval, render_report
-
-SVC = json.dumps({"type": "ClusterIP", "selector": {"app": "wrong-label"}})
 REP = {
-    "causes": [{"category": "service_selector_mismatch", "cause": "x", "evidence_refs": ["ev-1"]}],
-    "evidence": [{"id": "ev-1", "source": "service", "summary": SVC}],
-}
-PENDING = {
-    "action_hash": "abc123",
-    "proposal": {
-        "action": {
-            "id": "patch_service_selector",
-            "risk": "low",
-            "rollback": "restore",
-            "params": {
-                "namespace": "chaos-lab",
-                "service": "web",
-                "selector": "app=web,pod-template-hash=7887",
-            },
-        },
-        "citations": ["ev-1"],
-        "rationale": "pods are labelled app=web",
+    "causes": [{"category": "oom_killed", "cause": "x", "evidence_refs": ["ev-1"]}],
+    "evidence": [{"id": "ev-1", "source": "pod", "summary": "OOMKilled"}],
+    "recommendation": {"id": "set_resources", "risk": "low", "rollback": "kubectl rollout undo"},
+    "rationale": "Deployment shop/web was OOMKilled at 128Mi",
+    "fix": {
+        "commands": ["kubectl set resources deployment/web -n shop --limits=memory=512Mi"],
+        "verify": ["kubectl rollout status deployment/web -n shop --timeout=120s"],
     },
 }
 
 
 def inc(status, audit=()):
-    return {
-        "id": "inc-1",
-        "status": status,
-        "namespace": "chaos-lab",
-        "service": "web",
-        "approval_deadline": "2026-12-05T17:00:00Z",
-        "pending_approval": PENDING,
-        "audit": list(audit),
-    }
+    return {"id": "inc-1", "status": status, "audit": list(audit)}
 
 
-def test_approval_shows_the_before_and_after_and_the_commands():
-    text = "\n".join(render_approval(inc("awaiting_approval"), REP, PENDING))
-    assert "now:  app=wrong-label" in text
-    assert "app=web, pod-template-hash=7887" in text
-    assert "kubeops approve inc-1 --hash abc123" in text and "kubeops reject inc-1" in text
-    assert "nothing is" in text and "restarted" in text
+def test_the_fix_is_shown_as_text_to_run_and_marked_not_applied():
+    text = "\n".join(render_fix(REP))
+    assert "not applied" in text and "you run it" in text
+    assert "kubectl set resources deployment/web -n shop --limits=memory=512Mi" in text
+    assert "Rollback" in text and "rollout status" in text
 
 
-def test_approval_warns_about_a_generated_label():
-    text = "\n".join(render_approval(inc("awaiting_approval"), REP, PENDING))
-    assert "WARNING" in text and "pod-template-hash" in text
+def test_no_command_is_said_plainly():
+    text = "\n".join(render_fix({"recommendation": {"id": "manual"}, "rationale": "fix the tag"}))
+    assert "no command to run" in text and "fix the tag" in text
 
 
-def test_approval_survives_missing_service_evidence():
-    text = "\n".join(render_approval(inc("awaiting_approval"), {"evidence": []}, PENDING))
-    assert "(not captured)" in text
-
-
-def test_actions_summary_names_who_approved_and_the_outcome():
+def test_actions_summary_and_outcome():
     audit = [
         {"actor": "agent", "event": "triage", "ts": "2026-12-05T16:00:00", "detail": {}},
         {
             "actor": "agent",
             "event": "propose",
             "ts": "2026-12-05T16:00:01",
-            "detail": {"action": "patch_service_selector", "attempt": 1},
+            "detail": {"action": "set_resources", "attempt": 1},
         },
-        {
-            "actor": "alice",
-            "event": "approval",
-            "ts": "2026-12-05T16:01:00",
-            "detail": {"approved": True},
-        },
-        {
-            "actor": "agent",
-            "event": "execute",
-            "ts": "2026-12-05T16:01:01",
-            "detail": {"action": "patch_service_selector", "ok": True},
-        },
-        {
-            "actor": "code",
-            "event": "verify",
-            "ts": "2026-12-05T16:01:03",
-            "detail": {"healthy": True},
-        },
+        {"actor": "agent", "event": "report_rca_only", "ts": "2026-12-05T16:00:02", "detail": {}},
     ]
-    text = "\n".join(render_actions(inc("resolved", audit)))
-    assert "alice" in text and "APPROVED" in text and "verified: healthy" in text
-    assert "triage" not in text  # internal steps are left out
-    assert "RESOLVED" in text
-
-
-def test_a_rejection_and_an_expiry_are_shown_as_not_executed():
-    audit = [
-        {
-            "actor": "bob",
-            "event": "approval",
-            "ts": "x",
-            "detail": {"approved": False, "reason": "action_hash mismatch"},
-        }
-    ]
-    text = "\n".join(render_actions(inc("escalated", audit)))
-    assert "NOT approved" in text and "ESCALATED" in text
+    text = "\n".join(render_actions(inc("rca_only", audit)))
+    assert "recommended set_resources" in text and "nothing was changed" in text
+    assert "DIAGNOSED" in text and "triage" not in text
 
 
 def test_report_has_no_actions_section_before_anything_happened():
     assert "ACTIONS" not in render_report(inc("rca_only"), REP)
+
+
+def test_the_report_header_shows_severity_confidence_and_impact_decided_by_code():
+    from core.report import summary
+
+    state = {
+        "alert": {"labels": {"severity": "warning"}},
+        "causes": [{"category": "oom_killed", "confidence": 0.9}],
+        "evidence": [
+            {"summary": "log signals: 1\n[K8S_OOM_001] Container OOMKilled (suggests oom_killed)"}
+        ],
+    }
+    sm = summary(state)
+    assert (
+        sm["severity"] == "HIGH" and sm["confidence_pct"] == 90 and sm["signature"] == "K8S_OOM_001"
+    )
+    text = render_report(inc("rca_only"), {**REP, "summary": sm})
+    assert "Severity  HIGH   Confidence 90%" in text and "Signature K8S_OOM_001" in text
+    assert "IMPACT" in text and "killed and restarted" in text
+    assert summary({})["severity"] == "UNKNOWN"

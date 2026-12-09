@@ -5,7 +5,6 @@ import itertools
 
 import httpx2
 
-from adapters.executor_client import McpExecutor
 from adapters.mcp_k8s import McpK8sReader
 from auth.bearer import PerRequestBearer
 from auth.workload import WorkloadApi
@@ -81,10 +80,8 @@ def test_static_tokens_still_work():
     assert send(PerRequestBearer("abc"), 2) == ["Bearer abc", "Bearer abc"]
 
 
-def test_both_clients_use_the_per_request_auth_with_their_own_audience():
+def test_the_reader_uses_the_per_request_auth():
     spire = Spire()
     api = WorkloadApi(client=spire)
     reader = McpK8sReader("http://mcp/mcp", api.token_provider("kubeops-mcp"))
-    executor = McpExecutor("http://ex/mcp", "secret", api.token_provider("kubeops-executor"))
     assert isinstance(reader._client().auth, PerRequestBearer)
-    assert isinstance(executor._client().auth, PerRequestBearer)

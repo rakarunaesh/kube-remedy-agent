@@ -89,15 +89,10 @@ def test_env_defaults_to_the_workload_api_and_a_bundle_file_still_works(tmp_path
         authenticator_from_env({"MCP_AUTH": "spiffe", "MCP_SPIFFE_TRUST_DOMAIN": TD})
 
 
-def test_the_identity_feeds_the_gateway_policy_so_only_the_agent_id_gets_the_fix_tool():
+def test_the_identity_feeds_the_gateway_policy_():
     from gateway.policy import Policy
 
-    pol = Policy(
-        identities={},
-        never_allow=set(),
-        critical_tools={"patch_service_selector"},
-        critical_grants={AGENT: {"patch_service_selector"}},
-    )
+    pol = Policy(identities={AGENT: {"get_pod"}}, never_allow=set())
     spire = FakeSpire(
         {
             "agent": ("kubeops-executor", AGENT),
@@ -105,5 +100,5 @@ def test_the_identity_feeds_the_gateway_policy_so_only_the_agent_id_gets_the_fix
         }
     )
     a = auth(spire)
-    assert pol.decide(a.authenticate("agent"), "patch_service_selector").allowed
-    assert not pol.decide(a.authenticate("mcp"), "patch_service_selector").allowed
+    assert pol.decide(a.authenticate("agent"), "get_pod").allowed
+    assert not pol.decide(a.authenticate("mcp"), "get_pod").allowed

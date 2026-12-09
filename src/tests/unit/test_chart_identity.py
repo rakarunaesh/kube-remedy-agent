@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(shutil.which("helm") is None, reason="helm not i
 
 
 def render(*sets):
-    args = ["helm", "template", "k", str(CHART), "-n", "kubeops", "--set", "executor.enabled=true"]
+    args = ["helm", "template", "k", str(CHART), "-n", "kubeops"]
     for s in sets:
         args += ["--set", s]
     out = subprocess.run(args, check=True, capture_output=True, text=True).stdout
@@ -67,11 +67,8 @@ def test_spiffe_mode_keys_both_policies_by_spiffe_id_and_mounts_the_socket():
         find(docs, "ConfigMap", "kubeops-mcp-policy")[0]["data"]["policy.yaml"]
     )
     assert AGENT_ID in mcp_policy["identities"] and "kubeops-agent" not in mcp_policy["identities"]
-    ex = yaml.safe_load(
-        find(docs, "ConfigMap", "kubeops-executor-policy")[0]["data"]["policy.yaml"]
-    )
-    assert list(ex["identities"]) == [AGENT_ID]
-    for name in ("kubeops-agent", "kubeops-mcp", "kubeops-executor"):
+    assert not find(docs, "ConfigMap", "kubeops-executor-policy")
+    for name in ("kubeops-agent", "kubeops-mcp"):
         spec = find(docs, "Deployment", name)[0]["spec"]["template"]["spec"]
         assert any(v.get("csi", {}).get("driver") == "csi.spiffe.io" for v in spec["volumes"])
 
@@ -105,7 +102,6 @@ def test_every_pod_is_non_root_with_a_seccomp_profile_and_no_host_access(mode):
     assert {d["metadata"]["name"] for d in deps} == {
         "kubeops-agent",
         "kubeops-mcp",
-        "kubeops-executor",
     }
     for d in deps:
         spec = d["spec"]["template"]["spec"]
@@ -145,7 +141,6 @@ def test_network_policies_isolate_the_services(mode):
     assert {
         "default-deny-ingress",
         "allow-agent-to-mcp",
-        "allow-agent-to-executor",
         "allow-ingress-to-agent",
         "agent-egress",
     } <= set(pols)
@@ -153,7 +148,7 @@ def test_network_policies_isolate_the_services(mode):
     assert (
         deny["podSelector"] == {} and "Ingress" in deny["policyTypes"] and not deny.get("ingress")
     )
-    for name in ("allow-agent-to-mcp", "allow-agent-to-executor"):
+    for name in ("allow-agent-to-mcp",):
         sources = [f for rule in pols[name]["ingress"] for f in rule["from"]]
         assert len(sources) == 1, f"{name}: ingress must come from exactly one source"
         assert sources[0]["podSelector"]["matchLabels"]["app.kubernetes.io/name"] == "kubeops-agent"

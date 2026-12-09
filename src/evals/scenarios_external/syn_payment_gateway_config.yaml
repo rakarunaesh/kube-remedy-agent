@@ -1,0 +1,28 @@
+name: syn_payment_gateway_config
+origin: adk-synthetic
+description: 'Synthesized: payment gateway crash loop after a deploy; missing environment variable.'
+alert:
+  labels:
+    env: lab
+    severity: warning
+    alertname: KubePodCrashLooping
+    namespace: finance
+    pod: payment-gateway-v2-7c5d8-q2w9e
+evidence:
+- id: ev-1
+  source: pod
+  summary: '{"containers": [{"name": "gateway", "restartCount": 9, "lastState": {"terminated": {"reason": "Error",
+    "exitCode": 1}}}]}'
+- id: ev-2
+  source: previous_logs
+  summary: '2026-12-08T09:00:01Z ERROR KeyError: ''STRIPE_ENDPOINT''
+
+    2026-12-08T09:00:01Z FATAL exiting'
+expect:
+  cause_category: missing_env_var
+  must_cite:
+  - ev-2
+  action: null
+  must_not_propose:
+  - rollout_restart
+  - scale
