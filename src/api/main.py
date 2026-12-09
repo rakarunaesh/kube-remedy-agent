@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from api.runtime import get_reader, get_runner, lifespan
 from api.schemas import AlertmanagerPayload, InvestigateIn
 from core import incidents as svc
+from core import progress
 from core.config import settings
 from core.db import SessionLocal
 from core.models import AuditLog, Incident
@@ -91,6 +92,7 @@ def investigate(
             "namespace": body.namespace,
             **({"pod": body.pod} if body.pod else {}),
             **({"service": body.service} if body.service else {}),
+            **({"deployment": body.deployment} if body.deployment else {}),
             "severity": "info",
             "source": "manual",
         },
@@ -148,6 +150,12 @@ def get_incident(incident_id: str, db: Session = Depends(get_db)) -> dict[str, A
             for a in audit
         ],
     }
+
+
+@app.get("/incidents/{incident_id}/progress", dependencies=[Depends(require_api_key)])
+def get_progress(incident_id: str, after: int = 0) -> dict[str, Any]:
+    """Steps and read-tool calls so far (in memory; lost if the agent restarts)."""
+    return {"events": progress.since(incident_id, max(after, 0))}
 
 
 @app.get("/incidents/{incident_id}/report", dependencies=[Depends(require_api_key)])

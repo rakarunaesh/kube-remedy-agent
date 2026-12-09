@@ -178,4 +178,10 @@ def render(action: dict[str, Any]) -> dict[str, list[str]]:
             cmd += " --limits=" + ",".join(limits)
         if requests:
             cmd += " --requests=" + ",".join(requests)
-    return {"commands": [cmd], "verify": [status]}
+    verify = [status]
+    if aid == "set_resources":
+        # the number is a starting point: only a measurement of real use can size it
+        verify.append(
+            f"kubectl top pod -n {ns}   # size the limit from real use; the value above is a starting point"
+        )
+    return {"commands": [cmd], "verify": verify}

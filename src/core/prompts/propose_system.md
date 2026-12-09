@@ -11,6 +11,9 @@ Fixes you may recommend (`action.id`) and the params each needs. `namespace` is 
 - scale: params `deployment`, `replicas` (integer 1-50). Only when the evidence shows capacity or HPA limits as the cause.
 - set_resources: params `deployment`, optional `container`, and at least one of `memory_limit`, `memory_request`, `cpu_limit`, `cpu_request`
   (quantities such as `512Mi`, `500m`). Choose a value the evidence supports (for example above the observed usage); never guess a number the evidence does not support.
+  Look first in the evidence for what the container needs: `top` readings, and memory sizes in the container args or command (for example
+  `--vm-bytes 300M`) or in the logs. Set the limit clearly above that figure (at least 25% headroom) and say in `rationale` which figure you used.
+  If the evidence has no such figure, say the value is a starting point and tell the human to measure.
 - manual: use when a human must change something code cannot render safely (fix an image tag, add an env var, correct a DNS name).
   Put exactly what to change in `rationale`.
 - no_action: the evidence does not support any fix. Put what a human should check in `rationale`.

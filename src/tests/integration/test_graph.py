@@ -36,9 +36,13 @@ def test_a_run_ends_in_a_report_and_never_waits_or_changes_anything():
     assert out["fix"]["commands"] == [
         "kubectl set resources deployment/oom-app -n demo -c app --limits=memory=512Mi"
     ]
-    assert out["fix"]["verify"] == [
-        "kubectl rollout status deployment/oom-app -n demo --timeout=120s"
-    ]
+    assert (
+        out["fix"]["verify"][0]
+        == "kubectl rollout status deployment/oom-app -n demo --timeout=120s"
+    )
+    assert (
+        "starting point" in out["fix"]["verify"][1]
+    )  # a resource size is never presented as certain
     assert be.notifications == ["rca_only"]
     ev = events(out)
     assert ev.index("propose") < ev.index("report_rca_only")

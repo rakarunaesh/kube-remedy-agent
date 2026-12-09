@@ -50,7 +50,7 @@ class StubBackend:
                 "id": self.action_id,
                 "params": {
                     "namespace": labels.get("namespace"),
-                    "deployment": labels.get("pod"),
+                    "deployment": labels.get("deployment") or labels.get("pod"),
                     "container": "app",
                     "memory_limit": "512Mi",
                 },

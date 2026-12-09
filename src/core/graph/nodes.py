@@ -2,7 +2,7 @@ import functools
 from datetime import UTC, datetime
 from typing import Any
 
-from core import budget
+from core import budget, progress
 from core.claims import UNSUPPORTED_CONFIDENCE
 from core.commands import render
 from core.graph.deps import Deps
@@ -124,7 +124,10 @@ def make_nodes(deps: Deps) -> dict[str, Any]:
         @functools.wraps(fn)
         def run(s):
             budget.check()
-            return fn(s)
+            progress.emit(s.get("incident_id"), "step", step=fn.__name__, phase="start")
+            out = fn(s)
+            progress.emit(s.get("incident_id"), "step", step=fn.__name__, phase="done")
+            return out
 
         return run
 

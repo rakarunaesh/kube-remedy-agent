@@ -4,12 +4,14 @@ Each source result is redacted, stored raw (for replay), capped, and turned into
 A failing source becomes an evidence item that says so (the agent must cope with missing data).
 """
 
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any
 
 from adapters.k8s import K8sReader
+from core import progress
 from core.evidence import DEFAULT_CAPS, build_evidence
 from core.evidence_store import EvidenceStore, RawEvidence
 from core.forensics import analyze_logs, format_findings
@@ -129,7 +131,24 @@ def target_from_state(state: dict[str, Any]) -> Target:
     )
 
 
-def run_source(k8s: K8sReader, target: Target, name: str) -> tuple[str, str, str, bool]:
+def run_source(
+    k8s: K8sReader, target: Target, name: str, incident_id: str | None = None
+) -> tuple[str, str, str, bool]:
+    t0 = time.perf_counter()
+    res = _run_source(k8s, target, name)
+    progress.emit(
+        incident_id,
+        "tool",
+        tool=progress.TOOL.get(name, name),
+        source=name,
+        ok=not res[3],
+        seconds=round(time.perf_counter() - t0, 2),
+        target=target.pod or target.service or target.deployment or target.namespace,
+    )
+    return res
+
+
+def _run_source(k8s: K8sReader, target: Target, name: str) -> tuple[str, str, str, bool]:
     kind, fn = COLLECTORS[name]
     needs = REQUIRES[name]
     lacks_namespace = name not in CLUSTER_SCOPED and not target.namespace
@@ -165,7 +184,9 @@ def make_collect(
         target = target_from_state(state)
         pb = playbooks.get(state.get("playbook") or GENERIC) or playbooks[GENERIC]
         with ThreadPoolExecutor(max_workers=max_workers) as pool:
-            results = list(pool.map(lambda n: run_source(k8s, target, n), pb.collect))
+            results = list(
+                pool.map(lambda n: run_source(k8s, target, n, state.get("incident_id")), pb.collect)
+            )
         pasted = state.get("alert", {}).get("pasted_logs")
         if (
             isinstance(pasted, str) and pasted.strip()
@@ -196,7 +217,7 @@ def make_collect_more(
         if not names:
             return []
         target = target_from_state(state)
-        results = [run_source(k8s, target, n) for n in names]
+        results = [run_source(k8s, target, n, state.get("incident_id")) for n in names]
         start = len(state.get("evidence", [])) + 1
         evidence, raw = _to_evidence(results, start, caps)
         if store is not None and state.get("incident_id"):
