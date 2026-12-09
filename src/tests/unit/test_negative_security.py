@@ -53,9 +53,9 @@ def test_the_read_policy_grants_no_write_shaped_tool_and_no_critical_grant():
     for who, grants in cfg["identities"].items():
         allow = (grants or {}).get("allow") or []
         assert not [t for t in allow if WRITE_WORDS.search(t)], f"{who} can call a write tool"
-        assert not (grants or {}).get(
-            "allow_critical"
-        ), f"{who} has a critical grant on the read server"
+        assert not (grants or {}).get("allow_critical"), (
+            f"{who} has a critical grant on the read server"
+        )
 
 
 def test_every_allowed_read_tool_actually_exists():
